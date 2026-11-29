@@ -122,6 +122,23 @@ public interface ITransactionService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Người bán xác nhận đã chuyển hoàn tiền lại cho người mua (khi đơn đang PendingRefund).
+    /// </summary>
+    Task<TransactionDto> SubmitRefundAsync(
+        Guid userId,
+        Guid transactionId,
+        SubmitRefundDto? request,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Người mua xác nhận đã nhận đủ tiền hoàn -> đóng đơn và mở bán lại sản phẩm.
+    /// </summary>
+    Task<TransactionDto> ConfirmRefundReceivedAsync(
+        Guid userId,
+        Guid transactionId,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Tự động hoàn tất các đơn đã hết hạn chờ phản hồi.
     /// </summary>
     Task<int> AutoCompleteExpiredAsync(CancellationToken ct = default);

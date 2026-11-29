@@ -80,7 +80,7 @@ public class ResolveReportDtoValidator : AbstractValidator<ResolveReportDto>
 {
     private static readonly string[] Allowed =
     {
-        "reject", "hide_item", "ban_user", "revoke_seller", "void_review", "none"
+        "reject", "hide_item", "ban_user", "revoke_seller", "void_review", "complete_refund", "none"
     };
 
     public ResolveReportDtoValidator()

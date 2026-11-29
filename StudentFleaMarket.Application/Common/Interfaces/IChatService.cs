@@ -98,4 +98,15 @@ public interface IChatService
 
     /// <summary>Tổng số tin chưa đọc của người dùng (dùng cho badge toàn app).</summary>
     Task<int> GetTotalUnreadAsync(Guid userId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Tự động mở (hoặc lấy) hội thoại Buyer-Seller theo ItemId và ghi nhận 1 thẻ thông báo sự kiện đơn hàng.
+    /// </summary>
+    Task<OrderChatEventResult?> PostSystemOrderMessageAsync(
+        Guid itemId,
+        Guid buyerId,
+        Guid actorUserId,
+        Guid transactionId,
+        string content,
+        CancellationToken ct = default);
 }

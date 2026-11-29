@@ -320,6 +320,8 @@ public class AppDbContext: DbContext
             entity.Property(p => p.Amount).HasPrecision(18, 2);
             entity.Property(p => p.TransactionRef).IsRequired().HasMaxLength(150);
             entity.Property(p => p.ProofImageUrl).HasMaxLength(350000);
+            entity.Property(p => p.RefundProofImageUrl).HasMaxLength(350000);
+            entity.Property(p => p.RefundNote).HasMaxLength(500);
 
             // Index phục vụ đối soát giao dịch chuyển khoản.
             entity.HasIndex(p => p.TransactionRef);
@@ -373,6 +375,7 @@ public class AppDbContext: DbContext
             entity.HasKey(m => m.Id);
             entity.Property(m => m.Content).IsRequired();
             entity.Property(m => m.IsPinned).HasDefaultValue(false);
+            entity.Property(m => m.MessageType).HasDefaultValue(0);
 
             // Phân trang lịch sử chat theo thời gian.
             entity.HasIndex(m => new { m.ConversationId, m.SentAt });
@@ -393,6 +396,10 @@ public class AppDbContext: DbContext
             entity.HasOne(m => m.PinnedBy)
                   .WithMany()
                   .HasForeignKey(m => m.PinnedById)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(m => m.RelatedTransaction)
+                  .WithMany()
+                  .HasForeignKey(m => m.RelatedTransactionId)
                   .OnDelete(DeleteBehavior.SetNull);
         });
 

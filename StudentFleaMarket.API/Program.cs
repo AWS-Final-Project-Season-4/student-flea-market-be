@@ -64,6 +64,7 @@ else
 
 // --------------------------------------------------------- Application services
 builder.Services.AddApplicationServices();
+builder.Services.AddScoped<StudentFleaMarket.Application.Common.Interfaces.IChatRealtimeNotifier, StudentFleaMarket.API.Services.SignalRChatRealtimeNotifier>();
 builder.Services.AddMediaStorage(builder.Configuration);
 builder.Services.AddHostedService<StudentFleaMarket.API.BackgroundServices.TransactionAutoCompleteWorker>();
 

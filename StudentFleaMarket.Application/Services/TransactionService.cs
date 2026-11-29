@@ -38,7 +38,8 @@ public class TransactionService : ITransactionService
     private readonly IExchangeRequestRepository _erRepo;
     private readonly IItemRepository _itemRepo;
     private readonly IUserRepository _userRepo;
-    private readonly IEmailSender _emailSender;
+    private readonly IChatService _chatService;
+    private readonly IChatRealtimeNotifier _chatNotifier;
     private readonly ITransactionConfirmationRepository _confirmRepo;
 
     public TransactionService(
@@ -47,7 +48,8 @@ public class TransactionService : ITransactionService
         IExchangeRequestRepository erRepo,
         IItemRepository itemRepo,
         IUserRepository userRepo,
-        IEmailSender emailSender,
+        IChatService chatService,
+        IChatRealtimeNotifier chatNotifier,
         ITransactionConfirmationRepository confirmRepo)
     {
         _txRepo = txRepo;
@@ -55,7 +57,8 @@ public class TransactionService : ITransactionService
         _erRepo = erRepo;
         _itemRepo = itemRepo;
         _userRepo = userRepo;
-        _emailSender = emailSender;
+        _chatService = chatService;
+        _chatNotifier = chatNotifier;
         _confirmRepo = confirmRepo;
     }
 
@@ -160,14 +163,14 @@ public class TransactionService : ITransactionService
 
         await _txRepo.SaveChangesAsync(ct);
 
-        await NotifyCounterpartyAsync(
-            item.Seller?.Email,
-            item.Seller?.FullName,
-            initiator.FullName,
-            item.Title,
-            type,
-            ct,
-            itemCode: item.ItemCode);
+        var payLabel = type == (int)TransactionType.Free
+            ? "Nhận miễn phí (0đ)"
+            : $"{amount:N0} đ • {TransactionLabels.PaymentMethodName(request.PaymentMethod)}";
+        await PushOrderChatEventAsync(
+            transaction,
+            initiatorId,
+            $"🛒 {initiator.FullName} đã đặt mua \"{item.Title}\" (SL: x{requestedQuantity}, {payLabel}) [{ShortOrderCode(transaction.Id)}].",
+            ct);
 
         return await BuildDtoAsync(transaction.Id, initiatorId, ct);
     }
@@ -268,14 +271,11 @@ CreatedAt = DateTime.UtcNow
 
         await _txRepo.SaveChangesAsync(ct);
 
-        await NotifyCounterpartyAsync(
-            requestedItem.Seller?.Email,
-            requestedItem.Seller?.FullName,
-            initiator.FullName,
-            requestedItem.Title,
-            (int)TransactionType.Exchange,
-            ct,
-            itemCode: requestedItem.ItemCode);
+        await PushOrderChatEventAsync(
+            transaction,
+            initiatorId,
+            $"🔄 {initiator.FullName} đã tạo đơn ĐỔI ĐỒ cho \"{requestedItem.Title}\" [{ShortOrderCode(transaction.Id)}].",
+            ct);
 
         return await BuildDtoAsync(transaction.Id, initiatorId, ct);
     }
@@ -363,16 +363,11 @@ CreatedAt = DateTime.UtcNow
         _txRepo.Update(tx);
         await _txRepo.SaveChangesAsync(ct);
 
-        await NotifyCounterpartyAsync(
-            tx.Initiator?.Email,
-            tx.Initiator?.FullName,
-            tx.Counterparty?.FullName ?? "",
-            tx.Item?.Title ?? "",
-            tx.Type,
-            ct,
-            subject: "Người bán đã xác nhận đơn hàng của bạn",
-            intro: "Người bán <b>{0}</b> đã duyệt đơn cho món đồ <b>{1}</b> và chuẩn bị giao hàng.",
-            itemCode: tx.Item?.ItemCode);
+        await PushOrderChatEventAsync(
+            tx,
+            userId,
+            $"✅ Người bán đã DUYỆT ĐƠN [{ShortOrderCode(tx.Id)}] ({TransactionLabels.DeliveryMethodName(tx.DeliveryMethod)}). Địa điểm giao nhận: {tx.MeetingLocation}.",
+            ct);
 
         return await BuildDtoAsync(tx.Id, userId, ct);
     }
@@ -414,16 +409,14 @@ CreatedAt = DateTime.UtcNow
         _txRepo.Update(tx);
         await _txRepo.SaveChangesAsync(ct);
 
-        await NotifyCounterpartyAsync(
-            tx.Initiator?.Email,
-            tx.Initiator?.FullName,
-            tx.Counterparty?.FullName ?? "",
-            tx.Item?.Title ?? "",
-            tx.Type,
-            ct,
-            subject: "Đơn hàng của bạn đang được giao",
-            intro: "Đơn hàng cho món đồ <b>{1}</b> của bạn đang được giao tới địa điểm đã chốt. Vui lòng đồng kiểm kỹ trước khi thanh toán COD.",
-            itemCode: tx.Item?.ItemCode);
+        var shipExtra = string.IsNullOrWhiteSpace(tx.DeliveryCarrier) && string.IsNullOrWhiteSpace(tx.TrackingCode)
+            ? string.Empty
+            : $" ({string.Join(" • ", new[] { tx.DeliveryCarrier, tx.TrackingCode }.Where(x => !string.IsNullOrWhiteSpace(x)))})";
+        await PushOrderChatEventAsync(
+            tx,
+            userId,
+            $"🚚 Người bán đã chuyển đơn [{ShortOrderCode(tx.Id)}] sang ĐANG GIAO HÀNG{shipExtra}. Hãy kiểm tra & đồng kiểm kỹ khi nhận đồ.",
+            ct);
 
         return await BuildDtoAsync(tx.Id, userId, ct);
     }
@@ -477,16 +470,11 @@ CreatedAt = DateTime.UtcNow
             _txRepo.Update(tx);
             await _txRepo.SaveChangesAsync(ct);
 
-            await NotifyCounterpartyAsync(
-                tx.Counterparty?.Email,
-                tx.Counterparty?.FullName,
-                tx.Initiator?.FullName ?? "",
-                item.Title,
-                tx.Type,
-                ct,
-                subject: "Giao dịch đổi đồ đang chờ bạn xác nhận",
-                intro: "Bạn đã xác nhận giao dịch đổi đồ với món đồ <b>{0}</b>. Vui lòng xác nhận bàn giao để hoàn tất giao dịch.",
-                itemCode: item.ItemCode);
+            await PushOrderChatEventAsync(
+                tx,
+                userId,
+                $"🤝 Giao dịch đổi đồ [{ShortOrderCode(tx.Id)}] đang chờ bên còn lại xác nhận bàn giao.",
+                ct);
 
             return await BuildDtoAsync(tx.Id, userId, ct);
         }
@@ -521,16 +509,11 @@ CreatedAt = DateTime.UtcNow
             }
         }
 
-        await NotifyCounterpartyAsync(
-            tx.Counterparty?.Email,
-            tx.Counterparty?.FullName,
-            tx.Initiator?.FullName ?? "",
-            item.Title,
-            tx.Type,
-            ct,
-            subject: "Giao dịch đã hoàn thành",
-            intro: "Giao dịch với món đồ <b>{0}</b> đã được đánh dấu hoàn thành.",
-            itemCode: item.ItemCode);
+        await PushOrderChatEventAsync(
+            tx,
+            userId,
+            $"🎉 Giao dịch [{ShortOrderCode(tx.Id)}] cho \"{item.Title}\" đã HOÀN THÀNH.",
+            ct);
 
         return await BuildDtoAsync(tx.Id, userId, ct);
     }
@@ -583,24 +566,50 @@ CreatedAt = DateTime.UtcNow
 
             await RecordConfirmationAsync(tx, userId, false, enteredCode, cleanNote, ct);
 
-            tx.InspectionNote = cleanNote ?? "Không đạt yêu cầu khi đồng kiểm.";
-            tx.Status = (int)TransactionStatus.Rejected;
-            tx.CancelledAt = DateTime.UtcNow;
-            tx.CancelReason = tx.InspectionNote;
-            tx.AutoCompleteAt = null;
-            _txRepo.Update(tx);
-            await _txRepo.SaveChangesAsync(ct);
+            var existingPayment = await _paymentRepo.GetByTransactionAsync(tx.Id, ct);
+            var requiresRefund = existingPayment is not null &&
+                (existingPayment.Status == (int)PaymentStatus.Paid || existingPayment.Status == (int)PaymentStatus.RefundPending);
 
-            var paidPayment = await _paymentRepo.GetByTransactionAsync(tx.Id, ct);
-            if (paidPayment is not null && paidPayment.Status == (int)PaymentStatus.Paid)
+            if (requiresRefund)
             {
-                var trackedPayment = await _paymentRepo.GetByIdAsync(paidPayment.Id, ct);
+                // Đã thanh toán trước -> BẮT BUỘC giữ đơn ở PendingRefund và khóa hàng cho đến khi hoàn tiền xong 2 chiều.
+                tx.InspectionNote = cleanNote ?? "Không đạt yêu cầu khi đồng kiểm — đang chờ hoàn tiền.";
+                tx.Status = (int)TransactionStatus.PendingRefund;
+                tx.CancelledAt = null;
+                tx.CancelReason = tx.InspectionNote;
+                tx.AutoCompleteAt = null;
+                _txRepo.Update(tx);
+                await _txRepo.SaveChangesAsync(ct);
+
+                var trackedPayment = await _paymentRepo.GetByIdAsync(existingPayment!.Id, ct);
                 if (trackedPayment is not null)
                 {
-                    trackedPayment.Status = (int)PaymentStatus.Refunded;
+                    trackedPayment.Status = (int)PaymentStatus.RefundPending;
                     _paymentRepo.Update(trackedPayment);
                     await _paymentRepo.SaveChangesAsync(ct);
                 }
+
+                await PushOrderChatEventAsync(
+                    tx,
+                    userId,
+                    $"⚠️ Người mua đã TỪ CHỐI ĐỒNG KIỂM [{ShortOrderCode(tx.Id)}] và yêu cầu hoàn tiền ({tx.Amount:N0} đ). Lý do: \"{tx.InspectionNote}\". Sản phẩm tạm khóa bán lại cho đến khi hoàn tất hoàn tiền.",
+                    ct);
+            }
+            else
+            {
+                tx.InspectionNote = cleanNote ?? "Không đạt yêu cầu khi đồng kiểm.";
+                tx.Status = (int)TransactionStatus.Rejected;
+                tx.CancelledAt = DateTime.UtcNow;
+                tx.CancelReason = tx.InspectionNote;
+                tx.AutoCompleteAt = null;
+                _txRepo.Update(tx);
+                await _txRepo.SaveChangesAsync(ct);
+
+                await PushOrderChatEventAsync(
+                    tx,
+                    userId,
+                    $"❌ Người mua đã TỪ CHỐI ĐỒNG KIỂM [{ShortOrderCode(tx.Id)}]. Lý do: \"{tx.InspectionNote}\". Giao dịch đã đóng.",
+                    ct);
             }
 
             return await BuildHandoverDtoAsync(tx.Id, userId, ct);
@@ -661,18 +670,12 @@ CreatedAt = DateTime.UtcNow
             }
 
             var actor = userId == tx.InitiatorId ? tx.Initiator : tx.Counterparty;
-            var recipient = userId == tx.InitiatorId ? tx.Counterparty : tx.Initiator;
 
-            await NotifyCounterpartyAsync(
-                recipient?.Email,
-                recipient?.FullName,
-                actor?.FullName ?? "",
-                tx.Item?.Title ?? "",
-                tx.Type,
-                ct,
-                subject: "Giao dịch đã hoàn thành",
-                intro: "Cả hai bên đã xác nhận bàn giao & đồng kiểm món đồ <b>{1}</b> (cùng với {0}). Giao dịch hoàn thành.",
-                itemCode: tx.Item?.ItemCode);
+            await PushOrderChatEventAsync(
+                tx,
+                userId,
+                $"🎉 Cả hai bên đã đồng kiểm & xác nhận [{ShortOrderCode(tx.Id)}] cùng {actor?.FullName ?? "đối tác"}. Giao dịch hoàn thành!",
+                ct);
         }
         else
         {
@@ -685,18 +688,12 @@ CreatedAt = DateTime.UtcNow
             await _txRepo.SaveChangesAsync(ct);
 
             var actor = userId == tx.InitiatorId ? tx.Initiator : tx.Counterparty;
-            var recipient = userId == tx.InitiatorId ? tx.Counterparty : tx.Initiator;
 
-            await NotifyCounterpartyAsync(
-                recipient?.Email,
-                recipient?.FullName,
-                actor?.FullName ?? "",
-                tx.Item?.Title ?? "",
-                tx.Type,
-                ct,
-                subject: "Giao dịch đang chờ bạn xác nhận đồng kiểm",
-                intro: "<b>{0}</b> đã xác nhận đồng kiểm món đồ <b>{1}</b>. Vui lòng xác nhận để hoàn tất đơn hàng.",
-                itemCode: tx.Item?.ItemCode);
+            await PushOrderChatEventAsync(
+                tx,
+                userId,
+                $"🛡️ {actor?.FullName ?? "Đối tác"} đã xác nhận đồng kiểm [{ShortOrderCode(tx.Id)}]. Vui lòng xác nhận nốt để hoàn tất đơn.",
+                ct);
         }
 
         return await BuildHandoverDtoAsync(tx.Id, userId, ct);
@@ -808,7 +805,9 @@ CreatedAt = DateTime.UtcNow
         var isCompleted = (TransactionStatus)tx.Status == TransactionStatus.Completed;
 
         string? suggestion = null;
-        if (myConfirmation is not null && !myConfirmation.ItemReceivedOk)
+        if ((TransactionStatus)tx.Status == TransactionStatus.PendingRefund)
+            suggestion = "Đơn đang chờ hoàn tiền. Sản phẩm được tạm khóa cho tới khi người mua xác nhận đã nhận đủ tiền hoàn.";
+        else if (myConfirmation is not null && !myConfirmation.ItemReceivedOk)
             suggestion = "Bạn đã đánh dấu món nhận được không đúng. Hãy gửi báo cáo để nhân viên xử lý.";
         else if (myConfirmation is null && !isCompleted)
             suggestion = "Hãy xác nhận bàn giao để hoàn tất giao dịch.";
@@ -844,26 +843,148 @@ CreatedAt = DateTime.UtcNow
                 $"Đơn giao dịch đang ở trạng thái \"{TransactionLabels.StatusName(tx.Status)}\" nên không thể hủy.",
                 "TRANSACTION_NOT_PENDING");
 
-        tx.Status = (int)TransactionStatus.Cancelled;
-        tx.CancelledAt = DateTime.UtcNow;
-        tx.CancelReason = string.IsNullOrWhiteSpace(request?.Reason) ? null : request.Reason.Trim();
-        tx.AutoCompleteAt = null;
+        var reason = string.IsNullOrWhiteSpace(request?.Reason) ? null : request.Reason.Trim();
+        var payment = await _paymentRepo.GetByTransactionAsync(tx.Id, ct);
+        var hasPaidBeforeCancel = payment is not null &&
+            (payment.Status == (int)PaymentStatus.Paid || payment.Status == (int)PaymentStatus.RefundPending);
 
+        if (hasPaidBeforeCancel)
+        {
+            // Đã có xác nhận thanh toán trước -> đưa sang PendingRefund để giữ khóa sản phẩm tới khi hoàn tiền xong.
+            tx.Status = (int)TransactionStatus.PendingRefund;
+            tx.CancelledAt = null;
+            tx.CancelReason = reason ?? "Hủy đơn sau khi đã thanh toán — chờ hoàn tiền.";
+            tx.AutoCompleteAt = null;
+            _txRepo.Update(tx);
+            await _txRepo.SaveChangesAsync(ct);
+
+            var trackedPayment = await _paymentRepo.GetByIdAsync(payment!.Id, ct);
+            if (trackedPayment is not null)
+            {
+                trackedPayment.Status = (int)PaymentStatus.RefundPending;
+                _paymentRepo.Update(trackedPayment);
+                await _paymentRepo.SaveChangesAsync(ct);
+            }
+
+            await PushOrderChatEventAsync(
+                tx,
+                userId,
+                $"⚠️ Đơn [{ShortOrderCode(tx.Id)}] đã hủy sau khi thanh toán — chuyển sang CHỜ HOÀN TIỀN ({tx.Amount:N0} đ). Sản phẩm tạm khóa cho tới khi hoàn tiền xong.",
+                ct);
+        }
+        else
+        {
+            tx.Status = (int)TransactionStatus.Cancelled;
+            tx.CancelledAt = DateTime.UtcNow;
+            tx.CancelReason = reason;
+            tx.AutoCompleteAt = null;
+            _txRepo.Update(tx);
+            await _txRepo.SaveChangesAsync(ct);
+
+            var actorName = (userId == tx.InitiatorId ? tx.Initiator?.FullName : tx.Counterparty?.FullName) ?? "Người dùng";
+            var reasonText = string.IsNullOrWhiteSpace(reason) ? string.Empty : $" Lý do: \"{reason}\".";
+            await PushOrderChatEventAsync(
+                tx,
+                userId,
+                $"🚫 {actorName} đã HỦY ĐƠN [{ShortOrderCode(tx.Id)}].{reasonText}",
+                ct);
+        }
+
+        return await BuildDtoAsync(tx.Id, userId, ct);
+    }
+
+    // =====================================================================
+    // HOÀN TIỀN 2 CHIỀU KHI BỊ TỪ CHỐI ĐỒNG KIỂM / HỦY SAU KHI ĐÃ TRẢ TIỀN
+    // =====================================================================
+    public async Task<TransactionDto> SubmitRefundAsync(
+        Guid userId,
+        Guid transactionId,
+        SubmitRefundDto? request,
+        CancellationToken ct = default)
+    {
+        var tx = await GetTrackedAsync(transactionId, ct);
+        EnsureParticipant(tx, userId);
+
+        if (tx.CounterpartyId != userId)
+            throw new ForbiddenException(
+                "Chỉ người bán mới có thể xác nhận đã chuyển tiền hoàn.",
+                "ONLY_SELLER_CAN_SUBMIT_REFUND");
+
+        if ((TransactionStatus)tx.Status != TransactionStatus.PendingRefund)
+            throw new ConflictException(
+                "Đơn giao dịch không ở trạng thái chờ hoàn tiền.",
+                "TRANSACTION_NOT_PENDING_REFUND");
+
+        var payment = await _paymentRepo.GetByTransactionAsync(tx.Id, ct)
+            ?? throw new NotFoundException("Không tìm thấy thông tin thanh toán để hoàn tiền.", "PAYMENT_NOT_FOUND");
+
+        var trackedPayment = await _paymentRepo.GetByIdAsync(payment.Id, ct)
+            ?? throw new NotFoundException("Không tìm thấy thông tin thanh toán.", "PAYMENT_NOT_FOUND");
+
+        trackedPayment.Status = (int)PaymentStatus.RefundPending;
+        trackedPayment.RefundSubmittedAt = DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(request?.ProofImageUrl))
+            trackedPayment.RefundProofImageUrl = request.ProofImageUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(request?.Note))
+            trackedPayment.RefundNote = request.Note.Trim();
+
+        _paymentRepo.Update(trackedPayment);
+        await _paymentRepo.SaveChangesAsync(ct);
+
+        var noteText = string.IsNullOrWhiteSpace(trackedPayment.RefundNote)
+            ? string.Empty
+            : $" Ghi chú: \"{trackedPayment.RefundNote}\".";
+        await PushOrderChatEventAsync(
+            tx,
+            userId,
+            $"💸 Người bán đã gửi xác nhận CHUYỂN TIỀN HOÀN cho [{ShortOrderCode(tx.Id)}] ({tx.Amount:N0} đ).{noteText} Người mua vui lòng kiểm tra tài khoản và bấm 'Xác nhận đã nhận tiền hoàn'.",
+            ct);
+
+        return await BuildDtoAsync(tx.Id, userId, ct);
+    }
+
+    public async Task<TransactionDto> ConfirmRefundReceivedAsync(
+        Guid userId,
+        Guid transactionId,
+        CancellationToken ct = default)
+    {
+        var tx = await GetTrackedAsync(transactionId, ct);
+        EnsureParticipant(tx, userId);
+
+        if (tx.InitiatorId != userId)
+            throw new ForbiddenException(
+                "Chỉ người mua mới có thể xác nhận đã nhận đủ tiền hoàn.",
+                "ONLY_BUYER_CAN_CONFIRM_REFUND");
+
+        if ((TransactionStatus)tx.Status != TransactionStatus.PendingRefund)
+            throw new ConflictException(
+                "Đơn giao dịch không ở trạng thái chờ hoàn tiền.",
+                "TRANSACTION_NOT_PENDING_REFUND");
+
+        tx.Status = (int)TransactionStatus.Rejected;
+        tx.CancelledAt = DateTime.UtcNow;
+        tx.AutoCompleteAt = null;
         _txRepo.Update(tx);
         await _txRepo.SaveChangesAsync(ct);
 
-        // Thanh toán đã xong nhưng đơn bị hủy -> hoàn tiền.
         var payment = await _paymentRepo.GetByTransactionAsync(tx.Id, ct);
-        if (payment is not null && payment.Status == (int)PaymentStatus.Paid)
+        if (payment is not null)
         {
             var trackedPayment = await _paymentRepo.GetByIdAsync(payment.Id, ct);
             if (trackedPayment is not null)
             {
                 trackedPayment.Status = (int)PaymentStatus.Refunded;
+                trackedPayment.RefundedAt = DateTime.UtcNow;
                 _paymentRepo.Update(trackedPayment);
                 await _paymentRepo.SaveChangesAsync(ct);
             }
         }
+
+        await PushOrderChatEventAsync(
+            tx,
+            userId,
+            $"✅ Người mua đã xác nhận NHẬN ĐỦ TIỀN HOÀN cho [{ShortOrderCode(tx.Id)}]. Giao dịch đã đóng hoàn tất và sản phẩm đã được mở bán lại trên sàn.",
+            ct);
 
         return await BuildDtoAsync(tx.Id, userId, ct);
     }
@@ -926,15 +1047,11 @@ CreatedAt = DateTime.UtcNow
         // chưa đồng nghĩa giao dịch đã xong. Chỉ khi bên kia bấm "Hoàn thành"
         // thì đơn mới chuyển sang "Hoàn thành" (Completed) và tin đăng mới
         // được đánh dấu "Đã bán".
-        await NotifyCounterpartyAsync(
-            tx.Counterparty?.Email,
-            tx.Counterparty?.FullName,
-            tx.Initiator?.FullName ?? "",
-            tx.Item?.Title ?? "",
-            tx.Type,
-            ct,
-            subject: "Đơn giao dịch đã được thanh toán",
-            intro: "Người mua <b>{0}</b> đã thanh toán cho món đồ <b>{1}</b>.");
+        await PushOrderChatEventAsync(
+            tx,
+            userId,
+            $"💳 {payerName} đã báo THANH TOÁN ({tx.Amount:N0} đ) cho [{ShortOrderCode(tx.Id)}]. Người bán vui lòng kiểm tra tài khoản / ảnh chuyển khoản.",
+            ct);
 
         return MapPayment(trackedPayment, payerName);
     }
@@ -978,6 +1095,12 @@ CreatedAt = DateTime.UtcNow
                     }
                 }
             }
+
+            await PushOrderChatEventAsync(
+                tx,
+                tx.CounterpartyId,
+                $"⏰ Hệ thống đã tự động hoàn tất [{ShortOrderCode(tx.Id)}] do quá thời hạn chờ phản hồi.",
+                ct);
         }
 
         return expired.Count;
@@ -1149,6 +1272,10 @@ CreatedAt = DateTime.UtcNow
         PayerName = payerName,
         ProofImageUrl = payment.ProofImageUrl,
         PaidAt = payment.PaidAt,
+        RefundProofImageUrl = payment.RefundProofImageUrl,
+        RefundNote = payment.RefundNote,
+        RefundSubmittedAt = payment.RefundSubmittedAt,
+        RefundedAt = payment.RefundedAt,
         CreatedAt = payment.CreatedAt
     };
 
@@ -1158,43 +1285,31 @@ CreatedAt = DateTime.UtcNow
     private static string BuildTransactionRef(Guid transactionId)
         => $"SFM-{transactionId.ToString("N")[..10].ToUpperInvariant()}";
 
-    private async Task NotifyCounterpartyAsync(
-        string? to,
-        string? fullName,
-        string initiatorName,
-        string itemTitle,
-        int txType,
-        CancellationToken ct,
-        string subject = "Bạn có giao dịch mới",
-        string? intro = null,
-        string? itemCode = null)
+    private static string ShortOrderCode(Guid transactionId)
+        => $"SFM #{transactionId.ToString("N")[..8].ToUpperInvariant()}";
+
+    private async Task PushOrderChatEventAsync(
+        Transaction tx,
+        Guid actorUserId,
+        string content,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(to))
-            return;
-
-        // Mã hàng để 2 bên trao đổi mã khi gặp mặt.
-        var codeHtml = string.IsNullOrWhiteSpace(itemCode)
-            ? string.Empty
-            : $"<br/>Mã hàng: <b>{System.Net.WebUtility.HtmlEncode(itemCode)}</b>";
-
-        var body = intro is null
-            ? $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(fullName ?? "")}</b>,</p>
-                <p><b>{System.Net.WebUtility.HtmlEncode(initiatorName)}</b> đã khởi tạo giao dịch
-                (<b>{TransactionLabels.TypeName(txType)}</b>) với món đồ
-                <b>{System.Net.WebUtility.HtmlEncode(itemTitle)}</b>{codeHtml}.</p>
-                <p>Hãy vào mục <b>Giao dịch</b> để xem chi tiết.</p>"
-            : $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(fullName ?? "")}</b>,</p>
-                <p>{string.Format(System.Globalization.CultureInfo.InvariantCulture, intro, System.Net.WebUtility.HtmlEncode(initiatorName), System.Net.WebUtility.HtmlEncode(itemTitle))}{codeHtml}</p>
-                <p>Hãy vào mục <b>Giao dịch</b> để xem chi tiết.</p>";
-
-
         try
         {
-            await _emailSender.SendAsync(to, subject, body, true, ct);
+            var evt = await _chatService.PostSystemOrderMessageAsync(
+                tx.ItemId,
+                tx.InitiatorId,
+                actorUserId,
+                tx.Id,
+                content,
+                ct);
+
+            if (evt is not null)
+                await _chatNotifier.BroadcastOrderMessageAsync(evt, ct);
         }
         catch (Exception)
         {
-            // Bỏ qua — lỗi SMTP không được làm hỏng luồng nghiệp vụ.
+            // Bỏ qua — lỗi đẩy chat không được làm hỏng luồng giao dịch chính.
         }
     }
 }

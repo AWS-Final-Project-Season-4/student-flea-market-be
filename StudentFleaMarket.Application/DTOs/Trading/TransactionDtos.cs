@@ -352,7 +352,34 @@ public class PaymentDto
 
     public string? ProofImageUrl { get; init; }
     public DateTime? PaidAt { get; init; }
+    public string? RefundProofImageUrl { get; init; }
+    public string? RefundNote { get; init; }
+    public DateTime? RefundSubmittedAt { get; init; }
+    public DateTime? RefundedAt { get; init; }
     public DateTime CreatedAt { get; init; }
+}
+
+/// <summary>
+/// Người bán xác nhận đã hoàn tiền lại cho người mua (khi đơn ở trạng thái PendingRefund).
+/// </summary>
+public class SubmitRefundDto
+{
+    public string? ProofImageUrl { get; set; }
+    public string? Note { get; set; }
+}
+
+public class SubmitRefundDtoValidator : AbstractValidator<SubmitRefundDto>
+{
+    public SubmitRefundDtoValidator()
+    {
+        RuleFor(x => x.ProofImageUrl)
+            .MaximumLength(350000).WithMessage("Dữ liệu ảnh chứng từ hoàn tiền vượt quá giới hạn cho phép.")
+            .When(x => !string.IsNullOrWhiteSpace(x.ProofImageUrl));
+
+        RuleFor(x => x.Note)
+            .MaximumLength(500).WithMessage("Ghi chú hoàn tiền không được vượt quá 500 ký tự.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Note));
+    }
 }
 
 /// <summary>
@@ -465,6 +492,7 @@ public static class TransactionLabels
         (int)TransactionStatus.Completed => "Đã hoàn thành",
         (int)TransactionStatus.AwaitingConfirmation => "Chờ xác nhận đồng kiểm",
         (int)TransactionStatus.Delivering => "Đang giao hàng",
+        (int)TransactionStatus.PendingRefund => "Chờ hoàn tiền",
         _ => "Không xác định"
     };
 
@@ -496,6 +524,7 @@ public static class TransactionLabels
         (int)PaymentStatus.Paid => "Đã thanh toán",
         (int)PaymentStatus.Failed => "Thanh toán thất bại",
         (int)PaymentStatus.Refunded => "Đã hoàn tiền",
+        (int)PaymentStatus.RefundPending => "Đang chờ hoàn tiền",
         _ => "Không xác định"
     };
 }

@@ -504,6 +504,11 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsRead")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("MessageType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime?>("PinnedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -512,6 +517,9 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RelatedTransactionId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("ReplyToMessageId")
                         .HasColumnType("uuid");
@@ -525,6 +533,8 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("PinnedById");
+
+                    b.HasIndex("RelatedTransactionId");
 
                     b.HasIndex("ReplyToMessageId");
 
@@ -592,6 +602,20 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProofImageUrl")
                         .HasMaxLength(350000)
                         .HasColumnType("character varying(350000)");
+
+                    b.Property<string>("RefundNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("RefundProofImageUrl")
+                        .HasMaxLength(350000)
+                        .HasColumnType("character varying(350000)");
+
+                    b.Property<DateTime?>("RefundSubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RefundedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -1301,6 +1325,11 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PinnedById")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("StudentFleaMarket.Domain.Entities.Transaction", "RelatedTransaction")
+                        .WithMany()
+                        .HasForeignKey("RelatedTransactionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("StudentFleaMarket.Domain.Entities.Message", "ReplyToMessage")
                         .WithMany()
                         .HasForeignKey("ReplyToMessageId")
@@ -1315,6 +1344,8 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Navigation("Conversation");
 
                     b.Navigation("PinnedBy");
+
+                    b.Navigation("RelatedTransaction");
 
                     b.Navigation("ReplyToMessage");
 

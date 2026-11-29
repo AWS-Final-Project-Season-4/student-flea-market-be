@@ -43,6 +43,18 @@ public class Payment
     /// <summary>Ảnh chụp bill chuyển khoản VietQR (nếu có).</summary>
     public string? ProofImageUrl { get; set; }
 
+    /// <summary>Ảnh chụp bill hoàn tiền do người bán tải lên (khi đơn chờ hoàn tiền).</summary>
+    public string? RefundProofImageUrl { get; set; }
+
+    /// <summary>Ghi chú hoàn tiền của người bán hoặc admin.</summary>
+    public string? RefundNote { get; set; }
+
+    /// <summary>Thời điểm người bán gửi xác nhận đã chuyển hoàn tiền.</summary>
+    public DateTime? RefundSubmittedAt { get; set; }
+
+    /// <summary>Thời điểm hoàn tiền được xác nhận hoàn tất.</summary>
+    public DateTime? RefundedAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // Navigation Properties

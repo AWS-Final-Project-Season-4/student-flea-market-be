@@ -81,9 +81,24 @@ public interface ITransactionRepository : IRepository<Transaction>
     Task<bool> HasPendingTransactionForItemAsync(Guid itemId, CancellationToken ct = default);
 
     /// <summary>
-    /// Tổng số lượng sản phẩm đang được giữ bởi các đơn chưa hoàn thành.
+    /// Tổng số lượng sản phẩm đang được giữ bởi các đơn chưa hoàn thành (bao gồm PendingRefund).
     /// </summary>
     Task<int> GetPendingQuantityForItemAsync(Guid itemId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Batch lấy tổng số lượng đang giữ cho danh sách sản phẩm (tránh N+1 ở Search).
+    /// </summary>
+    Task<Dictionary<Guid, int>> GetPendingQuantitiesForItemsAsync(IEnumerable<Guid> itemIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Kiểm tra món đồ có đang bị khóa do có đơn chờ hoàn tiền (PendingRefund) hay không.
+    /// </summary>
+    Task<bool> HasPendingRefundForItemAsync(Guid itemId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Batch lấy các Id món đồ đang có đơn chờ hoàn tiền (PendingRefund).
+    /// </summary>
+    Task<HashSet<Guid>> GetPendingRefundItemIdsAsync(IEnumerable<Guid> itemIds, CancellationToken ct = default);
 
     /// <summary>
     /// Tìm đơn giao dịch đã tạo từ một yêu cầu đổi đồ (để tránh tạo trùng).

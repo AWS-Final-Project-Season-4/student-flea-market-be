@@ -44,5 +44,10 @@ public enum TransactionStatus
     /// <summary>
     /// Đang giao hàng (người bán đang tới điểm hẹn hoặc đã bàn giao cho shipper ngoài).
     /// </summary>
-    Delivering = 7
+    Delivering = 7,
+
+    /// <summary>
+    /// Chờ hoàn tiền (đơn đã thanh toán trước bị người mua từ chối đồng kiểm — khóa hàng cho đến khi hoàn tiền xong).
+    /// </summary>
+    PendingRefund = 8
 }
