@@ -104,6 +104,27 @@ public interface IItemRepository : IRepository<Item>
     /// Đếm số tin đăng đang bị ẩn do kiểm duyệt.
     /// </summary>
     Task<int> CountHiddenAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Danh sách tin đăng cho hàng đợi kiểm duyệt của Moderator / Admin.
+    /// </summary>
+    Task<(List<Item> Items, int TotalCount)> ListForModerationQueueAsync(
+        int? status,
+        int? categoryId,
+        string? keyword,
+        int page,
+        int pageSize,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Đếm số lượng tin đăng theo trạng thái cụ thể (bỏ qua tin đã xoá mềm).
+    /// </summary>
+    Task<int> CountByStatusAsync(int status, CancellationToken ct = default);
+
+    /// <summary>
+    /// Lấy chi tiết tin đăng kèm Category, Seller, Images và ReviewedBy.
+    /// </summary>
+    Task<Item?> GetModerationDetailAsync(Guid id, CancellationToken ct = default);
 }
 
 /// <summary>

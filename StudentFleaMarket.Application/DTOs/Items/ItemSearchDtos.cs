@@ -122,6 +122,8 @@ public static class ItemEnumLabels
         ItemStatus.Removed => "Removed",
         ItemStatus.Reserved => "Reserved",
         ItemStatus.Sold => "Sold",
+        ItemStatus.PendingApproval => "Pending Approval",
+        ItemStatus.Rejected => "Rejected",
         _ => "Unknown"
     };
 }

@@ -36,15 +36,18 @@ namespace StudentFleaMarket.API.Hubs;
 public class ChatHub : Hub
 {
     private readonly IChatService _chatService;
+    private readonly ISupportService _supportService;
     private readonly IUserRepository _userRepo;
     private readonly ILogger<ChatHub> _logger;
 
     public ChatHub(
         IChatService chatService,
+        ISupportService supportService,
         IUserRepository userRepo,
         ILogger<ChatHub> logger)
     {
         _chatService = chatService;
+        _supportService = supportService;
         _userRepo = userRepo;
         _logger = logger;
     }
@@ -76,6 +79,11 @@ public class ChatHub : Hub
 
         // Group cá nhân: để nhận badge unread dù đang ở màn hình khác.
         await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(userId));
+
+        if (Context.User?.IsInRole("Admin") == true || Context.User?.IsInRole("Moderator") == true)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, "support:staff");
+        }
 
         await base.OnConnectedAsync();
 
@@ -373,7 +381,29 @@ public class ChatHub : Hub
         }
     }
 
+    public async Task JoinSupportThread(Guid threadId)
+    {
+        var userId = GetUserId();
+        try
+        {
+            await _supportService.GetThreadAsync(userId, threadId, Context.ConnectionAborted);
+        }
+        catch (AppException ex)
+        {
+            throw new HubException(ex.Message);
+        }
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, SupportGroup(threadId));
+    }
+
+    public async Task LeaveSupportThread(Guid threadId)
+    {
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, SupportGroup(threadId));
+    }
+
     private static string ConversationGroup(Guid conversationId) => $"conversation:{conversationId}";
+
+    private static string SupportGroup(Guid threadId) => $"support:{threadId}";
 
     private static string UserGroup(Guid userId) => $"user:{userId}";
 

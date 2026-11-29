@@ -383,6 +383,16 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
 
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("SellerId")
                         .HasColumnType("uuid");
 
@@ -420,6 +430,8 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("Price");
+
+                    b.HasIndex("ReviewedByUserId");
 
                     b.HasIndex("SellerId");
 
@@ -855,6 +867,105 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.ToTable("ServiceAccounts");
                 });
 
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.SupportMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<bool>("IsFromStaff")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SupportThreadId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderId");
+
+                    b.HasIndex("SupportThreadId", "SentAt");
+
+                    b.ToTable("SupportMessages");
+                });
+
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.SupportThread", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssignedStaffId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CustomerUnreadCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("LastMessage")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("LastMessageAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("StaffUnreadCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedStaffId", "Status");
+
+                    b.HasIndex("CustomerId", "CreatedAt");
+
+                    b.HasIndex("Status", "LastMessageAt");
+
+                    b.ToTable("SupportThreads");
+                });
+
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.Transaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1146,6 +1257,11 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("HiddenByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "ReviewedBy")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "Seller")
                         .WithMany("Items")
                         .HasForeignKey("SellerId")
@@ -1155,6 +1271,8 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("HiddenBy");
+
+                    b.Navigation("ReviewedBy");
 
                     b.Navigation("Seller");
                 });
@@ -1349,6 +1467,43 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Navigation("CreatedByUser");
                 });
 
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.SupportMessage", b =>
+                {
+                    b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StudentFleaMarket.Domain.Entities.SupportThread", "Thread")
+                        .WithMany("Messages")
+                        .HasForeignKey("SupportThreadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Sender");
+
+                    b.Navigation("Thread");
+                });
+
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.SupportThread", b =>
+                {
+                    b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "AssignedStaff")
+                        .WithMany()
+                        .HasForeignKey("AssignedStaffId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AssignedStaff");
+
+                    b.Navigation("Customer");
+                });
+
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.Transaction", b =>
                 {
                     b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "Counterparty")
@@ -1453,6 +1608,11 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.Message", b =>
                 {
                     b.Navigation("Reactions");
+                });
+
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.SupportThread", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.Transaction", b =>

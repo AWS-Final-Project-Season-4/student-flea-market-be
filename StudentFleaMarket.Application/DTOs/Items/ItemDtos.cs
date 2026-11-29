@@ -217,6 +217,8 @@ public class ItemSummaryDto
     /// </summary>
     public bool IsFavorited { get; init; }
 
+    public string? RejectionReason { get; init; }
+    public DateTime? ReviewedAt { get; init; }
     public DateTime CreatedAt { get; init; }
 }
 
@@ -244,6 +246,8 @@ public class ItemDetailDto
     public string Location { get; init; } = null!;
     public int Status { get; init; }
     public string StatusName { get; init; } = null!;
+    public string? RejectionReason { get; init; }
+    public DateTime? ReviewedAt { get; init; }
     public CategoryDto Category { get; init; } = null!;
     public SellerDto Seller { get; init; } = null!;
     public List<ItemImageDto> Images { get; init; } = new();

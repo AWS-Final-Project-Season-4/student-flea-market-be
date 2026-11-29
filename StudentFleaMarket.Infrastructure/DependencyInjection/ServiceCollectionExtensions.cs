@@ -31,6 +31,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IReviewService, ReviewService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IModerationService, ModerationService>();
+        services.AddScoped<IItemModerationService, ItemModerationService>();
+        services.AddScoped<ISupportService, SupportService>();
         services.AddScoped<ICategoryManagementService, CategoryManagementService>();
 
         services.AddScoped<IUserRepository, UserRepository>();
@@ -44,6 +46,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITransactionConfirmationRepository, TransactionConfirmationRepository>();
         services.AddScoped<IChatRepository, ChatRepository>();
         services.AddScoped<IMessageRepository, MessageRepository>();
+        services.AddScoped<ISupportRepository, SupportRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddScoped<IRepository<ApplicationUser>, EfRepository<ApplicationUser>>();

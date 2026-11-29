@@ -268,6 +268,65 @@ public class ItemRepository : EfRepository<Item>, IItemRepository
 
     public Task<int> CountHiddenAsync(CancellationToken ct = default)
         => DbSet.AsNoTracking().CountAsync(i => i.IsHidden, ct);
+
+    public async Task<(List<Item> Items, int TotalCount)> ListForModerationQueueAsync(
+        int? status,
+        int? categoryId,
+        string? keyword,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var q = DbSet.AsNoTracking().Where(i => !i.IsDeleted);
+
+        if (status.HasValue)
+            q = q.Where(i => i.Status == status.Value);
+
+        if (categoryId.HasValue)
+            q = q.Where(i => i.CategoryId == categoryId.Value);
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var normalized = SlugHelper.NormalizeForSearch(keyword);
+            if (normalized.Length > 0)
+                q = q.Where(i => i.TitleNormalized.Contains(normalized) || i.ItemCode.Contains(keyword.Trim().ToUpper()));
+        }
+
+        var total = await q.CountAsync(ct);
+
+        var pageNo = page < 1 ? 1 : page;
+        var size = pageSize switch
+        {
+            < 1 => 20,
+            > 100 => 100,
+            _ => pageSize
+        };
+
+        var items = await q
+            .Include(i => i.Category)
+            .Include(i => i.Seller)
+            .Include(i => i.Images)
+            .Include(i => i.ReviewedBy)
+            .OrderByDescending(i => i.Status == (int)Domain.Enums.ItemStatus.PendingApproval)
+            .ThenByDescending(i => i.UpdatedAt)
+            .Skip((pageNo - 1) * size)
+            .Take(size)
+            .ToListAsync(ct);
+
+        return (items, total);
+    }
+
+    public Task<int> CountByStatusAsync(int status, CancellationToken ct = default)
+        => DbSet.AsNoTracking().CountAsync(i => !i.IsDeleted && i.Status == status, ct);
+
+    public Task<Item?> GetModerationDetailAsync(Guid id, CancellationToken ct = default)
+        => DbSet
+            .AsNoTracking()
+            .Include(i => i.Category)
+            .Include(i => i.Seller)
+            .Include(i => i.Images)
+            .Include(i => i.ReviewedBy)
+            .FirstOrDefaultAsync(i => i.Id == id && !i.IsDeleted, ct);
 }
 
 public class CategoryRepository : EfRepository<Category>, ICategoryRepository

@@ -214,10 +214,10 @@ public class AdminUserService : IAdminUserService
     /// </summary>
     private static void EnsureCanBanTarget(ApplicationUser actor, ApplicationUser target)
     {
-        // Người thực hiện phải là nhân viên (Admin hoặc Moderator).
-        if (!StaffPermission.IsStaff(actor))
+        // Chỉ Admin mới có quyền cấm / gỡ cấm tài khoản.
+        if (!StaffPermission.CanBanRegularUsers(actor))
             throw new ForbiddenException(
-                "Bạn không có quyền cấm tài khoản.",
+                "Chỉ quản trị viên mới có quyền cấm tài khoản.",
                 "FORBIDDEN");
 
         // Không ai cấm được tài khoản Admin — tránh khoá nhầm hệ thống.

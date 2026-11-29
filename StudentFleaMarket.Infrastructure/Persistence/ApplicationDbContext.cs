@@ -28,6 +28,8 @@ public class AppDbContext: DbContext
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<VerificationCode> VerificationCodes => Set<VerificationCode>();
     public DbSet<ServiceAccount> ServiceAccounts => Set<ServiceAccount>();
+    public DbSet<SupportThread> SupportThreads => Set<SupportThread>();
+    public DbSet<SupportMessage> SupportMessages => Set<SupportMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -165,6 +167,12 @@ public class AppDbContext: DbContext
             entity.HasOne(i => i.HiddenBy)
                 .WithMany()
                 .HasForeignKey(i => i.HiddenByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.Property(i => i.RejectionReason).HasMaxLength(500);
+            entity.HasOne(i => i.ReviewedBy)
+                .WithMany()
+                .HasForeignKey(i => i.ReviewedByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
 
             // ItemCode — mã hàng 8 ký tự cho người dùng giao tiếp với hệ thống.
@@ -504,6 +512,48 @@ public class AppDbContext: DbContext
             entity.HasOne(c => c.User)
                   .WithMany(u => u.TransactionConfirmations)
                   .HasForeignKey(c => c.UserId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // SupportThread (Customer consultation with Moderator / Admin)
+        modelBuilder.Entity<SupportThread>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Subject).IsRequired().HasMaxLength(200);
+            entity.Property(s => s.Category).IsRequired().HasMaxLength(50);
+            entity.Property(s => s.Status).HasDefaultValue(1);
+            entity.Property(s => s.LastMessage).HasMaxLength(200);
+            entity.Property(s => s.CustomerUnreadCount).HasDefaultValue(0);
+            entity.Property(s => s.StaffUnreadCount).HasDefaultValue(0);
+
+            entity.HasIndex(s => new { s.Status, s.LastMessageAt });
+            entity.HasIndex(s => new { s.CustomerId, s.CreatedAt });
+            entity.HasIndex(s => new { s.AssignedStaffId, s.Status });
+
+            entity.HasOne(s => s.Customer)
+                  .WithMany()
+                  .HasForeignKey(s => s.CustomerId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(s => s.AssignedStaff)
+                  .WithMany()
+                  .HasForeignKey(s => s.AssignedStaffId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // SupportMessage
+        modelBuilder.Entity<SupportMessage>(entity =>
+        {
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.Content).IsRequired().HasMaxLength(1500);
+            entity.HasIndex(m => new { m.SupportThreadId, m.SentAt });
+
+            entity.HasOne(m => m.Thread)
+                  .WithMany(t => t.Messages)
+                  .HasForeignKey(m => m.SupportThreadId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(m => m.Sender)
+                  .WithMany()
+                  .HasForeignKey(m => m.SenderId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
