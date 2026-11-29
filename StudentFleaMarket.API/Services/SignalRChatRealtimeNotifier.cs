@@ -60,4 +60,26 @@ public sealed class SignalRChatRealtimeNotifier : IChatRealtimeNotifier
             _logger.LogWarning(ex, "Không phát được sự kiện đơn hàng lên ChatHub cho {ConversationId}", evt.ConversationId);
         }
     }
+
+    public async Task BroadcastStaffAlertAsync(StaffQueueAlertEvent evt, CancellationToken ct = default)
+    {
+        try
+        {
+            await _hubContext.Clients
+                .Group("support:staff")
+                .SendAsync("StaffQueueUpdated", new
+                {
+                    kind = evt.Kind,
+                    title = evt.Title,
+                    message = evt.Message,
+                    pendingItemsCount = evt.PendingItemsCount,
+                    pendingSellersCount = evt.PendingSellersCount,
+                    timestampUtc = evt.TimestampUtc
+                }, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Không phát được thông báo hàng chờ duyệt tới nhóm support:staff ({Kind})", evt.Kind);
+        }
+    }
 }
