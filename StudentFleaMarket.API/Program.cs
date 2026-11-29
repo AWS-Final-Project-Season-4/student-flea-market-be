@@ -401,35 +401,6 @@ if (!builder.Configuration.GetValue<bool>("SkipDatabaseSeed"))
     {
         app.Logger.LogWarning(ex, "Skip backfill for derived columns.");
     }
-
-    // ---------------------------------------------------------- Seed DEMO data
-    // Dữ liệu mẫu để test nhanh: tìm kiếm, đăng bán, gỡ bán.
-    //
-    // Thứ tự ưu tiên:
-    //   1. SkipDemoDataSeed = true            -> TẮT (dù cấu hình gì khác)
-    //   2. SeedDemoData được chỉ định       -> theo giá trị đó
-    //   3. Không chỉ định                    -> bật nếu đang ở Development
-    var skipDemo = builder.Configuration.GetValue<bool>("SkipDemoDataSeed");
-    var seedDemo = !skipDemo && (
-        builder.Configuration.GetValue<bool?>("SeedDemoData")
-        ?? app.Environment.IsDevelopment());
-
-    if (seedDemo)
-    {
-        try
-        {
-            using var scope = app.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await DemoDataSeeder.SeedAsync(db, builder.Configuration[DemoDataSeeder.DemoPasswordKey] ?? string.Empty);
-            app.Logger.LogInformation("Demo has been loaded (users + sample listings).");
-        }
-        catch (Exception ex)
-        {
-            // Không ném lỗi — demo data là tiện ích, lỗi seed demo không được
-            // làm sập API (ví dụ DB chưa migrate đủ bảng).
-            app.Logger.LogWarning(ex, "Skip seeding demo data.");
-        }
-    }
 }
 
 app.Run();
