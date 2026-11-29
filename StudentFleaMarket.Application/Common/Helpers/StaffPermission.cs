@@ -50,10 +50,22 @@ public static class StaffPermission
     public static bool CanApproveSeller(ApplicationUser user) => IsStaff(user);
 
     /// <summary>
-    /// Tài khoản này có quyền CẤM / GỠ CẤM tài khoản thường không?
+    /// Tài khoản này có quyền DUYỆT / TỪ CHỐI sản phẩm mới đăng (tiền kiểm policy) không?
     /// (Admin và Moderator đều được)
     /// </summary>
-    public static bool CanBanRegularUsers(ApplicationUser user) => IsStaff(user);
+    public static bool CanReviewItems(ApplicationUser user) => IsStaff(user);
+
+    /// <summary>
+    /// Tài khoản này có quyền TƯ VẤN / HỖ TRỢ KHÁCH HÀNG không?
+    /// (Admin và Moderator đều được)
+    /// </summary>
+    public static bool CanSupportCustomers(ApplicationUser user) => IsStaff(user);
+
+    /// <summary>
+    /// Tài khoản này có quyền CẤM / GỠ CẤM tài khoản không?
+    /// (Chỉ Admin — phân tách khỏi Moderator)
+    /// </summary>
+    public static bool CanBanRegularUsers(ApplicationUser user) => IsAdmin(user);
 
     /// <summary>
     /// Tài khoản này có quyền GỠ tin đăng vi phạm (tin không thuộc về mình) không?
@@ -63,17 +75,15 @@ public static class StaffPermission
 
     /// <summary>
     /// Tài khoản này có quyền XỬ LÝ BÁO CÁO VI PHẠM không?
-    /// (Admin và Moderator đều được)
+    /// (Chỉ Admin — phân tách khỏi Moderator)
     /// </summary>
-    public static bool CanHandleReports(ApplicationUser user) => IsStaff(user);
+    public static bool CanHandleReports(ApplicationUser user) => IsAdmin(user);
 
     /// <summary>
     /// Tài khoản này có quyền QUẢN LÝ DANH MỤC SẢN PHẨM không?
-    /// (Admin và Moderator đều được)
-    ///
-    /// Phạm vi: bật/tắt danh mục, thêm / sửa / xoá danh mục, sắp xếp lại thứ tự.
+    /// (Chỉ Admin — phân tách khỏi Moderator)
     /// </summary>
-    public static bool CanManageCategories(ApplicationUser user) => IsStaff(user);
+    public static bool CanManageCategories(ApplicationUser user) => IsAdmin(user);
 
     /// <summary>
     /// Tài khoản này có quyền QUẢN LÝ tài khoản dịch vụ AI không? (chỉ Admin)

@@ -74,7 +74,8 @@ public class ItemService : IItemService
             Condition = request.Condition,
             IsExchangeEnabled = request.IsExchangeEnabled,
             Location = request.Location.Trim(),
-            Status = (int)ItemStatus.Available,
+            // Tiền kiểm: mọi tin mới đăng cần Moderator / Admin duyệt hợp lệ trước khi hiển thị công khai.
+            Status = (int)ItemStatus.PendingApproval,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -182,6 +183,15 @@ public class ItemService : IItemService
             }
         }
 
+        // Nếu tin từng bị từ chối và chủ tin sửa lại, đưa về trạng thái Chờ duyệt.
+        if (item.Status == (int)ItemStatus.Rejected)
+        {
+            item.Status = (int)ItemStatus.PendingApproval;
+            item.RejectionReason = null;
+            item.ReviewedByUserId = null;
+            item.ReviewedAt = null;
+        }
+
         item.UpdatedAt = DateTime.UtcNow;
         _itemRepo.Update(item);
         await _itemRepo.SaveChangesAsync(ct);
@@ -220,6 +230,8 @@ public class ItemService : IItemService
         var item = await _itemRepo.GetDetailAsync(itemId, ct)
             ?? throw new NotFoundException("Listing not found.", "ITEM_NOT_FOUND");
 
+        await EnsureCanViewItemAsync(item, userId, ct);
+
         var seller = await _userRepo.GetByIdAsync(item.SellerId, ct);
         var favCount = await _favoriteRepo.CountByItemAsync(itemId, ct);
         var isFav = userId.HasValue && await _favoriteRepo.ExistsAsync(userId.Value, itemId, ct);
@@ -231,6 +243,8 @@ public class ItemService : IItemService
     {
         var item = await _itemRepo.GetBySlugAsync(slug, ct)
             ?? throw new NotFoundException("Listing not found.", "ITEM_NOT_FOUND");
+
+        await EnsureCanViewItemAsync(item, userId, ct);
 
         var seller = await _userRepo.GetByIdAsync(item.SellerId, ct);
         var favCount = await _favoriteRepo.CountByItemAsync(item.Id, ct);
@@ -246,11 +260,35 @@ public class ItemService : IItemService
                 $"Listing with code \"{ItemCodeHelper.Normalize(code)}\" was not found.",
                 "ITEM_CODE_NOT_FOUND");
 
+        await EnsureCanViewItemAsync(item, userId, ct);
+
         var seller = await _userRepo.GetByIdAsync(item.SellerId, ct);
         var favCount = await _favoriteRepo.CountByItemAsync(item.Id, ct);
         var isFav = userId.HasValue && await _favoriteRepo.ExistsAsync(userId.Value, item.Id, ct);
 
         return await BuildDetailDto(item, item.Category, seller, favCount, isFav);
+    }
+
+    private async Task EnsureCanViewItemAsync(Item item, Guid? userId, CancellationToken ct)
+    {
+        var isUnpublished = item.IsHidden
+            || item.Status == (int)ItemStatus.PendingApproval
+            || item.Status == (int)ItemStatus.Rejected;
+
+        if (!isUnpublished)
+            return;
+
+        if (userId.HasValue && userId.Value == item.SellerId)
+            return;
+
+        if (userId.HasValue)
+        {
+            var viewer = await _userRepo.GetByIdAsync(userId.Value, ct);
+            if (viewer is not null && StaffPermission.IsStaff(viewer))
+                return;
+        }
+
+        throw new NotFoundException("Listing not found.", "ITEM_NOT_FOUND");
     }
 
     // ------------------------------------------------------------ SEARCH
@@ -392,6 +430,8 @@ public class ItemService : IItemService
             PrimaryImageUrl = primary?.ImageUrl,
             FavoriteCount = favoriteCount,
             IsFavorited = isFavorited,
+            RejectionReason = item.RejectionReason,
+            ReviewedAt = item.ReviewedAt,
             CreatedAt = item.CreatedAt
         };
     }
@@ -422,6 +462,8 @@ public class ItemService : IItemService
             Location = item.Location,
             Status = item.Status,
             StatusName = ItemEnumLabels.StatusName(item.Status),
+            RejectionReason = item.RejectionReason,
+            ReviewedAt = item.ReviewedAt,
             Category = new CategoryDto
             {
                 Id = item.CategoryId,

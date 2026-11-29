@@ -33,7 +33,7 @@ namespace StudentFleaMarket.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/Admin/users")]
-[Authorize(Roles = "Admin, Moderator")]
+[Authorize(Roles = "Admin")]
 [Produces("application/json")]
 public class AdminUsersController : ControllerBase
 {

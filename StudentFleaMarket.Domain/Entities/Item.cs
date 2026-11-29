@@ -59,10 +59,21 @@ public class Item
     /// <summary>Thời điểm bị ẩn.</summary>
     public DateTime? HiddenAt { get; set; }
 
+    // ---------------------------------------------------- TIỀN KIỂM DUYỆT SẢN PHẨM
+    /// <summary>Nhân viên (Moderator / Admin) đã duyệt hoặc từ chối tin đăng.</summary>
+    public Guid? ReviewedByUserId { get; set; }
+
+    /// <summary>Thời điểm duyệt hoặc từ chối.</summary>
+    public DateTime? ReviewedAt { get; set; }
+
+    /// <summary>Lý do từ chối khi tin vi phạm policy sàn (hiển thị cho người bán).</summary>
+    public string? RejectionReason { get; set; }
+
     // Navigation Properties
     public ApplicationUser Seller { get; set; } = null!;
     public Category Category { get; set; } = null!;
     public ApplicationUser? HiddenBy { get; set; }
+    public ApplicationUser? ReviewedBy { get; set; }
     public ICollection<ItemImage> Images { get; set; } = new List<ItemImage>();
     public ICollection<Favorite> Favorites { get; set; } = new List<Favorite>();
 }
