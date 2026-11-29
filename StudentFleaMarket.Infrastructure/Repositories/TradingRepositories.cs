@@ -201,7 +201,9 @@ public class TransactionRepository : EfRepository<Transaction>, ITransactionRepo
             t.ItemId == itemId
             && (t.Status == (int)TransactionStatus.Pending
                 || t.Status == (int)TransactionStatus.Accepted
-                || t.Status == (int)TransactionStatus.Delivering), ct);
+                || t.Status == (int)TransactionStatus.Delivering
+                || t.Status == (int)TransactionStatus.AwaitingConfirmation
+                || t.Status == (int)TransactionStatus.PendingRefund), ct);
 
     public Task<int> GetPendingQuantityForItemAsync(Guid itemId, CancellationToken ct = default)
         => DbSet.Where(t =>
@@ -209,8 +211,52 @@ public class TransactionRepository : EfRepository<Transaction>, ITransactionRepo
             && (t.Status == (int)TransactionStatus.Pending
                 || t.Status == (int)TransactionStatus.Accepted
                 || t.Status == (int)TransactionStatus.Delivering
-                || t.Status == (int)TransactionStatus.AwaitingConfirmation))
+                || t.Status == (int)TransactionStatus.AwaitingConfirmation
+                || t.Status == (int)TransactionStatus.PendingRefund))
             .SumAsync(t => t.Quantity, ct);
+
+    public async Task<Dictionary<Guid, int>> GetPendingQuantitiesForItemsAsync(
+        IEnumerable<Guid> itemIds,
+        CancellationToken ct = default)
+    {
+        var ids = itemIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new Dictionary<Guid, int>();
+
+        return await DbSet
+            .Where(t =>
+                ids.Contains(t.ItemId)
+                && (t.Status == (int)TransactionStatus.Pending
+                    || t.Status == (int)TransactionStatus.Accepted
+                    || t.Status == (int)TransactionStatus.Delivering
+                    || t.Status == (int)TransactionStatus.AwaitingConfirmation
+                    || t.Status == (int)TransactionStatus.PendingRefund))
+            .GroupBy(t => t.ItemId)
+            .Select(g => new { ItemId = g.Key, Qty = g.Sum(t => t.Quantity) })
+            .ToDictionaryAsync(x => x.ItemId, x => x.Qty, ct);
+    }
+
+    public Task<bool> HasPendingRefundForItemAsync(Guid itemId, CancellationToken ct = default)
+        => DbSet.AnyAsync(t =>
+            t.ItemId == itemId
+            && t.Status == (int)TransactionStatus.PendingRefund, ct);
+
+    public async Task<HashSet<Guid>> GetPendingRefundItemIdsAsync(
+        IEnumerable<Guid> itemIds,
+        CancellationToken ct = default)
+    {
+        var ids = itemIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new HashSet<Guid>();
+
+        var lockedIds = await DbSet
+            .Where(t => ids.Contains(t.ItemId) && t.Status == (int)TransactionStatus.PendingRefund)
+            .Select(t => t.ItemId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        return lockedIds.ToHashSet();
+    }
 
     public Task<Transaction?> GetByExchangeRequestAsync(Guid exchangeRequestId, CancellationToken ct = default)
         => DbSet.FirstOrDefaultAsync(t => t.ExchangeRequestId == exchangeRequestId, ct);

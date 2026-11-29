@@ -40,10 +40,17 @@ public class Message
     /// <summary>Người thực hiện ghim tin nhắn.</summary>
     public Guid? PinnedById { get; set; }
 
+    /// <summary>Loại tin nhắn: 0 = Tin nhắn thường, 1 = Thông báo đơn hàng hệ thống.</summary>
+    public int MessageType { get; set; } = 0;
+
+    /// <summary>Id đơn giao dịch gắn với tin nhắn hệ thống (nếu có).</summary>
+    public Guid? RelatedTransactionId { get; set; }
+
     // Navigation Properties
     public Conversation Conversation { get; set; } = null!;
     public ApplicationUser Sender { get; set; } = null!;
     public Message? ReplyToMessage { get; set; }
     public ApplicationUser? PinnedBy { get; set; }
+    public Transaction? RelatedTransaction { get; set; }
     public ICollection<MessageReaction> Reactions { get; set; } = new List<MessageReaction>();
 }

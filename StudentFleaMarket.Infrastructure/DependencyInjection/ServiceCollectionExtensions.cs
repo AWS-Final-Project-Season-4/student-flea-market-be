@@ -58,6 +58,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IEmailSender, EmailSender>();
         services.AddScoped<IGoogleTokenVerifier, GoogleTokenVerifier>();
+        services.AddScoped<IChatRealtimeNotifier, NoOpChatRealtimeNotifier>();
 
         // FluentValidation: tự động validate request DTO trong controller
         services.AddValidatorsFromAssemblyContaining<RegisterRequestDtoValidator>();

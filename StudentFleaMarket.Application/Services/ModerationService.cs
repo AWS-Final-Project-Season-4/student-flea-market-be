@@ -42,6 +42,7 @@ public class ModerationService : IModerationService
     private const string ActionBanUser = "ban_user";
     private const string ActionRevokeSeller = "revoke_seller";
     private const string ActionVoidReview = "void_review";
+    private const string ActionCompleteRefund = "complete_refund";
     private const string ActionNone = "none";
 
     private readonly IReportRepository _reportRepo;
@@ -49,6 +50,7 @@ public class ModerationService : IModerationService
     private readonly IItemRepository _itemRepo;
     private readonly IUserRepository _userRepo;
     private readonly ITransactionRepository _txRepo;
+    private readonly IPaymentRepository _paymentRepo;
     private readonly ICategoryRepository _categoryRepo;
     private readonly IAdminUserService _adminUserService;
 
@@ -58,6 +60,7 @@ public class ModerationService : IModerationService
         IItemRepository itemRepo,
         IUserRepository userRepo,
         ITransactionRepository txRepo,
+        IPaymentRepository paymentRepo,
         ICategoryRepository categoryRepo,
         IAdminUserService adminUserService)
     {
@@ -66,6 +69,7 @@ public class ModerationService : IModerationService
         _itemRepo = itemRepo;
         _userRepo = userRepo;
         _txRepo = txRepo;
+        _paymentRepo = paymentRepo;
         _categoryRepo = categoryRepo;
         _adminUserService = adminUserService;
     }
@@ -226,6 +230,15 @@ public class ModerationService : IModerationService
                     : "Tài khoản không có quyền bán để thu hồi");
             }
 
+            // --- Hoàn tất hoàn tiền cưỡng bức (mở khóa tin khi Buyer/Seller tranh chấp PendingRefund) ---
+            if (actions.Contains(ActionCompleteRefund))
+            {
+                var refunded = await ForceCompleteRefundAsync(report, note, ct);
+                summary.Add(refunded
+                    ? "Đã xác nhận hoàn tất hoàn tiền và mở khóa lại sản phẩm"
+                    : "Đơn giao dịch không ở trạng thái chờ hoàn tiền");
+            }
+
             // --- Không cần hành động gì thêm ---
             if (actions.Contains(ActionNone) || summary.Count == 0)
                 summary.Add("Đã xác nhận có vi phạm");
@@ -381,6 +394,39 @@ public class ModerationService : IModerationService
 
         _userRepo.Update(target);
         await _userRepo.SaveChangesAsync(ct);
+
+        return true;
+    }
+
+    private async Task<bool> ForceCompleteRefundAsync(Report report, string? note, CancellationToken ct)
+    {
+        if (!report.TransactionId.HasValue)
+            return false;
+
+        var tx = await _txRepo.GetTrackedDetailAsync(report.TransactionId.Value, ct);
+        if (tx is null || tx.Status != (int)TransactionStatus.PendingRefund)
+            return false;
+
+        tx.Status = (int)TransactionStatus.Rejected;
+        tx.CancelledAt ??= DateTime.UtcNow;
+        tx.AutoCompleteAt = null;
+        _txRepo.Update(tx);
+        await _txRepo.SaveChangesAsync(ct);
+
+        var payment = await _paymentRepo.GetByTransactionAsync(tx.Id, ct);
+        if (payment is not null && payment.Status != (int)PaymentStatus.Refunded)
+        {
+            var trackedPayment = await _paymentRepo.GetByIdAsync(payment.Id, ct);
+            if (trackedPayment is not null)
+            {
+                trackedPayment.Status = (int)PaymentStatus.Refunded;
+                trackedPayment.RefundedAt = DateTime.UtcNow;
+                if (!string.IsNullOrWhiteSpace(note))
+                    trackedPayment.RefundNote = note.Length > 500 ? note[..500] : note;
+                _paymentRepo.Update(trackedPayment);
+                await _paymentRepo.SaveChangesAsync(ct);
+            }
+        }
 
         return true;
     }

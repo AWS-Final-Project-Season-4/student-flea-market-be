@@ -197,6 +197,29 @@ public class TransactionsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>
+    /// Người bán báo đã hoàn tiền (kèm ảnh chứng từ) cho đơn PendingRefund.
+    /// </summary>
+    [HttpPost("{id:guid}/refund/submit")]
+    public async Task<IActionResult> SubmitRefund(
+        Guid id,
+        [FromBody] SubmitRefundDto? request,
+        CancellationToken ct)
+    {
+        var result = await _service.SubmitRefundAsync(GetUserId(), id, request, ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Người mua xác nhận đã nhận đủ tiền hoàn -> hoàn tất hoàn tiền và mở khóa sản phẩm.
+    /// </summary>
+    [HttpPost("{id:guid}/refund/confirm")]
+    public async Task<IActionResult> ConfirmRefundReceived(Guid id, CancellationToken ct)
+    {
+        var result = await _service.ConfirmRefundReceivedAsync(GetUserId(), id, ct);
+        return Ok(result);
+    }
+
     private Guid GetUserId()
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)

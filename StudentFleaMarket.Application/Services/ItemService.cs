@@ -19,19 +19,22 @@ public class ItemService : IItemService
     private readonly IFavoriteRepository _favoriteRepo;
     private readonly IUserRepository _userRepo;
     private readonly IReviewRepository _reviewRepo;
+    private readonly ITransactionRepository _txRepo;
 
     public ItemService(
         IItemRepository itemRepo,
         ICategoryRepository categoryRepo,
         IFavoriteRepository favoriteRepo,
         IUserRepository userRepo,
-        IReviewRepository reviewRepo)
+        IReviewRepository reviewRepo,
+        ITransactionRepository txRepo)
     {
         _itemRepo = itemRepo;
         _categoryRepo = categoryRepo;
         _favoriteRepo = favoriteRepo;
         _userRepo = userRepo;
         _reviewRepo = reviewRepo;
+        _txRepo = txRepo;
     }
 
     // ------------------------------------------------------------ CREATE
@@ -119,6 +122,20 @@ public class ItemService : IItemService
 
         if (item.Status == (int)ItemStatus.Sold)
             throw new ValidationException("Sold items cannot be edited.", "ITEM_ALREADY_SOLD");
+
+        if (await _txRepo.HasPendingRefundForItemAsync(itemId, ct))
+            throw new ConflictException(
+                "Sản phẩm đang tạm khóa vì có giao dịch chờ hoàn tiền. Vui lòng hoàn tất hoàn tiền trước khi chỉnh sửa.",
+                "ITEM_LOCKED_FOR_REFUND");
+
+        if (request.Quantity.HasValue)
+        {
+            var pendingQty = await _txRepo.GetPendingQuantityForItemAsync(itemId, ct);
+            if (request.Quantity.Value < pendingQty)
+                throw new ValidationException(
+                    $"Không thể giảm số lượng xuống dưới số lượng đang có đơn xử lý ({pendingQty}).",
+                    "QUANTITY_BELOW_PENDING");
+        }
 
         if (request.CategoryId.HasValue)
         {
@@ -212,6 +229,11 @@ public class ItemService : IItemService
 
         if (!isStaff && item.SellerId != userId)
             throw new ForbiddenException("You do not have permission to delete this listing.", "NOT_ITEM_OWNER");
+
+        if (!isStaff && await _txRepo.HasPendingRefundForItemAsync(itemId, ct))
+            throw new ConflictException(
+                "Không thể gỡ sản phẩm khi đang có giao dịch chờ hoàn tiền.",
+                "ITEM_LOCKED_FOR_REFUND");
 
         // Soft delete — hides item from public queries while preserving transaction history
         item.IsDeleted = true;
@@ -318,11 +340,19 @@ public class ItemService : IItemService
 
         var favSet = favoriteIds.ToHashSet();
 
-        // Count favorites per item in a single batch query (avoids N+1 query problem)
-        var favCounts = await _favoriteRepo.GetFavoriteCountsAsync(items.Select(i => i.Id), ct);
+        // Count favorites & live pending reservations in batch queries (avoids N+1)
+        var itemIds = items.Select(i => i.Id).ToList();
+        var favCounts = await _favoriteRepo.GetFavoriteCountsAsync(itemIds, ct);
+        var pendingMap = await _txRepo.GetPendingQuantitiesForItemsAsync(itemIds, ct);
+        var refundLockSet = await _txRepo.GetPendingRefundItemIdsAsync(itemIds, ct);
 
         var result = items
-            .Select(i => MapSummary(i, favSet.Contains(i.Id), favCounts.GetValueOrDefault(i.Id)))
+            .Select(i => MapSummary(
+                i,
+                favSet.Contains(i.Id),
+                favCounts.GetValueOrDefault(i.Id),
+                pendingMap.GetValueOrDefault(i.Id),
+                refundLockSet.Contains(i.Id)))
             .ToList();
 
         return new PagedResult<ItemSummaryDto>
@@ -400,12 +430,21 @@ public class ItemService : IItemService
             .ToList();
     }
 
-    private static ItemSummaryDto MapSummary(Item item, bool isFavorited, int favoriteCount = 0)
+    private static ItemSummaryDto MapSummary(
+        Item item,
+        bool isFavorited,
+        int favoriteCount = 0,
+        int pendingQuantity = 0,
+        bool hasPendingRefund = false)
     {
         var primary = item.Images
             .OrderBy(i => i.IsPrimary ? 0 : 1)
             .ThenBy(i => i.Order)
             .FirstOrDefault();
+
+        var availableQty = item.Status == (int)ItemStatus.Available
+            ? Math.Max(0, item.Quantity - pendingQuantity)
+            : 0;
 
         return new ItemSummaryDto
         {
@@ -416,6 +455,9 @@ public class ItemService : IItemService
             Price = item.Price,
             Color = item.Color,
             Quantity = item.Quantity,
+            PendingQuantity = pendingQuantity,
+            AvailableQuantity = availableQty,
+            HasPendingRefund = hasPendingRefund,
             Condition = item.Condition,
             ConditionName = ItemEnumLabels.ConditionName(item.Condition),
             IsExchangeEnabled = item.IsExchangeEnabled,
@@ -445,6 +487,11 @@ public class ItemService : IItemService
         CancellationToken ct = default)
     {
         var (ratingAvg, ratingCount) = await _reviewRepo.GetRatingStatsAsync(item.SellerId, ct);
+        var pendingQty = await _txRepo.GetPendingQuantityForItemAsync(item.Id, ct);
+        var hasPendingRefund = await _txRepo.HasPendingRefundForItemAsync(item.Id, ct);
+        var availableQty = item.Status == (int)ItemStatus.Available
+            ? Math.Max(0, item.Quantity - pendingQty)
+            : 0;
 
         return new ItemDetailDto
         {
@@ -455,6 +502,9 @@ public class ItemService : IItemService
             Description = item.Description,
             Color = item.Color,
             Quantity = item.Quantity,
+            PendingQuantity = pendingQty,
+            AvailableQuantity = availableQty,
+            HasPendingRefund = hasPendingRefund,
             Price = item.Price,
             Condition = item.Condition,
             ConditionName = ItemEnumLabels.ConditionName(item.Condition),

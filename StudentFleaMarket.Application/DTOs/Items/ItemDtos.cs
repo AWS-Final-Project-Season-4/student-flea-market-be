@@ -194,6 +194,9 @@ public class ItemSummaryDto
     public decimal Price { get; init; }
     public string? Color { get; init; }
     public int Quantity { get; init; }
+    public int PendingQuantity { get; init; }
+    public int AvailableQuantity { get; init; }
+    public bool HasPendingRefund { get; init; }
     public int Condition { get; init; }
     public string ConditionName { get; init; } = null!;
     public bool IsExchangeEnabled { get; init; }
@@ -239,6 +242,9 @@ public class ItemDetailDto
     public string? Description { get; init; }
     public string? Color { get; init; }
     public int Quantity { get; init; }
+    public int PendingQuantity { get; init; }
+    public int AvailableQuantity { get; init; }
+    public bool HasPendingRefund { get; init; }
     public decimal Price { get; init; }
     public int Condition { get; init; }
     public string ConditionName { get; init; } = null!;

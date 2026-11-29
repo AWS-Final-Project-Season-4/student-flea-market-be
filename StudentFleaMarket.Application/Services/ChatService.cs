@@ -254,6 +254,9 @@ public class ChatService : IChatService
         if (message is null || message.ConversationId != conversationId)
             throw new NotFoundException("Không tìm thấy tin nhắn.", "MESSAGE_NOT_FOUND");
 
+        if (message.MessageType != 0)
+            throw new ForbiddenException("Không thể chỉnh sửa thông báo hệ thống của đơn hàng.", "CANNOT_EDIT_SYSTEM_MESSAGE");
+
         if (message.SenderId != userId)
             throw new ForbiddenException("Bạn chỉ có thể chỉnh sửa tin nhắn của chính mình.", "FORBIDDEN_MESSAGE_EDIT");
 
@@ -293,6 +296,9 @@ public class ChatService : IChatService
         var message = await _messageRepo.GetByIdAsync(messageId, ct);
         if (message is null || message.ConversationId != conversationId)
             throw new NotFoundException("Không tìm thấy tin nhắn.", "MESSAGE_NOT_FOUND");
+
+        if (message.MessageType != 0)
+            throw new ForbiddenException("Không thể thu hồi thông báo hệ thống của đơn hàng.", "CANNOT_RECALL_SYSTEM_MESSAGE");
 
         if (message.SenderId != userId)
             throw new ForbiddenException("Bạn chỉ có thể thu hồi tin nhắn của chính mình.", "FORBIDDEN_MESSAGE_RECALL");
@@ -421,6 +427,87 @@ public class ChatService : IChatService
     public Task<int> GetTotalUnreadAsync(Guid userId, CancellationToken ct = default)
         => _chatRepo.GetTotalUnreadAsync(userId, ct);
 
+    public async Task<OrderChatEventResult?> PostSystemOrderMessageAsync(
+        Guid itemId,
+        Guid buyerId,
+        Guid actorUserId,
+        Guid transactionId,
+        string content,
+        CancellationToken ct = default)
+    {
+        var item = await _itemRepo.GetDetailAsync(itemId, ct);
+        if (item is null || item.SellerId == buyerId)
+            return null;
+
+        var existing = await _chatRepo.GetByItemAndBuyerAsync(itemId, buyerId, ct);
+        Guid conversationId;
+
+        if (existing is not null)
+        {
+            conversationId = existing.Id;
+        }
+        else
+        {
+            var newConv = new Conversation
+            {
+                Id = Guid.NewGuid(),
+                ItemId = item.Id,
+                BuyerId = buyerId,
+                SellerId = item.SellerId,
+                BuyerUnreadCount = 0,
+                SellerUnreadCount = 0,
+                CreatedAt = DateTime.UtcNow
+            };
+            await _chatRepo.AddAsync(newConv, ct);
+            await _chatRepo.SaveChangesAsync(ct);
+            conversationId = newConv.Id;
+        }
+
+        var now = DateTime.UtcNow;
+        var cleanContent = content.Trim();
+        var message = new Message
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = conversationId,
+            SenderId = actorUserId,
+            Content = cleanContent,
+            IsRead = false,
+            IsDeleted = false,
+            MessageType = 1,
+            RelatedTransactionId = transactionId,
+            SentAt = now
+        };
+
+        await _messageRepo.AddAsync(message, ct);
+        await _messageRepo.SaveChangesAsync(ct);
+
+        var preview = BuildPreview(cleanContent);
+        var trackedConv = await _chatRepo.GetByIdAsync(conversationId, ct);
+        if (trackedConv is not null)
+        {
+            trackedConv.LastMessage = preview;
+            trackedConv.LastMessageAt = now;
+            await _chatRepo.SaveChangesAsync(ct);
+        }
+
+        var recipientId = actorUserId == buyerId ? item.SellerId : buyerId;
+        await _chatRepo.IncrementUnreadAsync(conversationId, recipientId, ct);
+
+        var buyerUnread = await _chatRepo.GetTotalUnreadAsync(buyerId, ct);
+        var sellerUnread = await _chatRepo.GetTotalUnreadAsync(item.SellerId, ct);
+        var saved = await _messageRepo.GetWithSenderAsync(message.Id, ct);
+
+        return new OrderChatEventResult(
+            ConversationId: conversationId,
+            BuyerId: buyerId,
+            SellerId: item.SellerId,
+            Message: MapMessage(saved ?? message),
+            LastMessage: preview,
+            LastMessageAt: now,
+            BuyerUnreadCount: buyerUnread,
+            SellerUnreadCount: sellerUnread);
+    }
+
     // =====================================================================
     // HELPERS
     // =====================================================================
@@ -494,6 +581,8 @@ public class ChatService : IChatService
         Content = message.IsDeleted ? null : message.Content,
         IsDeleted = message.IsDeleted,
         IsRead = message.IsRead,
+        MessageType = message.MessageType,
+        RelatedTransactionId = message.RelatedTransactionId,
         SentAt = message.SentAt,
         ReadAt = message.ReadAt,
         EditedAt = message.EditedAt,
