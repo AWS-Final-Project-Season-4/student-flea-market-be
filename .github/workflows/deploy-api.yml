@@ -1,0 +1,122 @@
+# Test, build and deploy the API Lambda (AWS stack student-market-dev) on every push to main.
+#
+# - AWS access: OIDC role student-market-dev-github-deploy (no AWS keys in GitHub). Only workflows of this repo
+#   running on main can assume it. Role definition: aws/iac/github-deploy.yaml in minh-1105/Student-Market.
+# - The SAM template (aws/iac/api.yaml) lives in minh-1105/Student-Market; it is checked out next to this repo
+#   so its CodeUri ../../student-flea-market-be/StudentFleaMarket.API/ resolves.
+# - Stack parameters (CORS origins, SMTP user, Google client ID, origin verify, ...) are kept from the deployed stack.
+#   Secrets stay in SSM /student-market/dev/api.
+# - EF migrations are NOT applied here (SkipDatabaseSeed=true): apply new migrations to Supabase BEFORE merging
+#   code that needs them, or the deployed API fails on the new columns/tables.
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '**/*.http'
+      - 'Dockerfile'
+      - '.dockerignore'
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits instead of cancelling a running CloudFormation update.
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS
+
+env:
+  AWS_REGION: ap-southeast-1
+  STACK_NAME: student-market-dev
+  AWS_DEPLOY_ROLE_ARN: arn:aws:iam::925268418515:role/student-market-dev-github-deploy
+  SAM_ARTIFACT_BUCKET: student-market-dev-github-deploy-artifactbucket-6y1iomynq7q3
+  BE_DIR: infra/student-flea-market-be
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout infra templates (minh-1105/Student-Market, aws/iac only)
+        uses: actions/checkout@v4
+        with:
+          repository: minh-1105/Student-Market
+          ref: main
+          path: infra
+          sparse-checkout: aws/iac
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout backend
+        uses: actions/checkout@v4
+        with:
+          path: ${{ env.BE_DIR }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test
+        run: dotnet test "$BE_DIR/StudentFleaMarket.Tests/StudentFleaMarket.Tests.csproj" -c Release
+
+      - uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: sam build
+        run: sam build --template-file infra/aws/iac/api.yaml --build-dir .aws-sam/build-api
+
+      # Reuse the parameters of the deployed stack so CI never resets CORS, SMTP user, origin verify, ...
+      # Only parameters that still exist in the template are passed; empty values fall back to the template default.
+      # SAM reads --parameter-overrides file:// only from a .yaml file (JSON is valid YAML).
+      - name: Read current stack parameters
+        run: |
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].Parameters' --output json > current-params.json
+          python3 - <<'EOF'
+          import json, re
+          current = json.load(open('current-params.json')) or []
+          names, inside = set(), False
+          for line in open('.aws-sam/build-api/template.yaml', encoding='utf-8'):
+              if re.match(r'^Parameters:\s*$', line):
+                  inside = True
+                  continue
+              if inside and re.match(r'^\S', line):
+                  break
+              m = re.match(r'^  ([A-Za-z0-9]+):\s*$', line) if inside else None
+              if m:
+                  names.add(m.group(1))
+          params = {p['ParameterKey']: p['ParameterValue'] for p in current
+                    if p['ParameterKey'] in names and p.get('ParameterValue', '') != ''}
+          json.dump(params, open('sam-params.yaml', 'w'))
+          print('Keeping parameters:', ', '.join(sorted(params)))
+          EOF
+
+      - name: sam deploy
+        run: |
+          sam deploy \
+            --template-file .aws-sam/build-api/template.yaml \
+            --stack-name "$STACK_NAME" \
+            --s3-bucket "$SAM_ARTIFACT_BUCKET" --s3-prefix api \
+            --capabilities CAPABILITY_IAM \
+            --region "$AWS_REGION" \
+            --no-confirm-changeset --no-fail-on-empty-changeset \
+            --parameter-overrides file://sam-params.yaml
+
+      - name: Smoke test /health
+        run: |
+          base=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiBaseUrl'].OutputValue" --output text)
+          for i in 1 2 3 4 5; do
+            if curl -fsS --max-time 20 "$base/health"; then echo; echo "OK $base/health"; exit 0; fi
+            echo "attempt $i failed, retrying..."; sleep 10
+          done
+          echo "::error::$base/health did not return 200"; exit 1
