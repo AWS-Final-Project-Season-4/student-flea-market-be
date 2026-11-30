@@ -1,4 +1,10 @@
-# Test, build and deploy the API Lambda (AWS stack student-market-dev) on every push to main.
+# Test, migrate and deploy the backend on every push to main:
+#   1. dotnet test
+#   2. EF migrations applied to Supabase (connection string read from SSM, masked in the log)
+#   3. API Lambda (AWS stack student-market-dev) via sam deploy
+#   4. Smoke test through CloudFront: /health plus endpoints that query the database
+#   5. Realtime SignalR hub (ECS Fargate, stack student-market-dev-realtime), only when that stack exists:
+#      image built in AWS CodeBuild, then only the stack's ImageTag is changed.
 #
 # - AWS access: OIDC role student-market-dev-github-deploy (no AWS keys in GitHub). Only workflows of this repo
 #   running on main can assume it. Role definition: aws/iac/github-deploy.yaml in minh-1105/Student-Market.
@@ -6,8 +12,8 @@
 #   so its CodeUri ../../student-flea-market-be/StudentFleaMarket.API/ resolves.
 # - Stack parameters (CORS origins, SMTP user, Google client ID, origin verify, ...) are kept from the deployed stack.
 #   Secrets stay in SSM /student-market/dev/api.
-# - EF migrations are NOT applied here (SkipDatabaseSeed=true): apply new migrations to Supabase BEFORE merging
-#   code that needs them, or the deployed API fails on the new columns/tables.
+# - Migrations run before the new code goes live, so keep them backward compatible with the code still running
+#   (add columns/tables first, drop them in a later release). A failing migration stops the deploy.
 name: Deploy API
 
 on:
@@ -16,11 +22,9 @@ on:
     paths-ignore:
       - '**.md'
       - '**/*.http'
-      - 'Dockerfile'
-      - '.dockerignore'
   workflow_dispatch:
 
-# One deploy at a time; a newer push waits instead of cancelling a running CloudFormation update.
+# One deploy at a time; a newer push waits instead of cancelling a running CloudFormation update or migration.
 concurrency:
   group: deploy-api
   cancel-in-progress: false
@@ -32,6 +36,10 @@ permissions:
 env:
   AWS_REGION: ap-southeast-1
   STACK_NAME: student-market-dev
+  MEDIA_STACK_NAME: student-market-dev-media
+  REALTIME_STACK_NAME: student-market-dev-realtime
+  BUILD_STACK_NAME: student-market-dev-build
+  SSM_CONNECTION_STRING: /student-market/dev/api/ConnectionStrings/DefaultConnection
   AWS_DEPLOY_ROLE_ARN: arn:aws:iam::925268418515:role/student-market-dev-github-deploy
   SAM_ARTIFACT_BUCKET: student-market-dev-github-deploy-artifactbucket-6y1iomynq7q3
   BE_DIR: infra/student-flea-market-be
@@ -70,6 +78,16 @@ jobs:
         with:
           role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+
+      - name: Apply EF migrations
+        run: |
+          dotnet tool install --global dotnet-ef --version '8.0.*'
+          cs=$(aws ssm get-parameter --name "$SSM_CONNECTION_STRING" --with-decryption \
+            --query Parameter.Value --output text)
+          echo "::add-mask::$cs"
+          ef="dotnet ef --project $BE_DIR/StudentFleaMarket.Infrastructure --startup-project $BE_DIR/StudentFleaMarket.API"
+          $ef migrations list --connection "$cs" | grep -E '^[0-9]{14}_' || true
+          $ef database update --connection "$cs" --no-build
 
       - name: sam build
         run: sam build --template-file infra/aws/iac/api.yaml --build-dir .aws-sam/build-api
@@ -111,12 +129,93 @@ jobs:
             --no-confirm-changeset --no-fail-on-empty-changeset \
             --parameter-overrides file://sam-params.yaml
 
-      - name: Smoke test /health
+      # /health: straight to API Gateway (exempt from origin verify; CloudFront only routes /api/* and /hubs/*).
+      # /health does not touch the database, so also call /api/* endpoints that query items, categories and the
+      # seller, through CloudFront (the API rejects direct /api calls without the origin verify header).
+      - name: Smoke test
         run: |
-          base=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
-            --query "Stacks[0].Outputs[?OutputKey=='ApiBaseUrl'].OutputValue" --output text)
-          for i in 1 2 3 4 5; do
-            if curl -fsS --max-time 20 "$base/health"; then echo; echo "OK $base/health"; exit 0; fi
-            echo "attempt $i failed, retrying..."; sleep 10
+          out() { aws cloudformation describe-stacks --stack-name "$1" \
+            --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+          api=$(out "$STACK_NAME" ApiBaseUrl)
+          cdn=$(out "$MEDIA_STACK_NAME" CloudFrontBaseUrl)
+          check() {
+            for i in 1 2 3 4 5; do
+              if body=$(curl -fsS --max-time 20 "$1"); then echo "OK $1"; return 0; fi
+              echo "attempt $i on $1 failed, retrying..."; sleep 10
+            done
+            echo "::error::$1 did not return 2xx"; return 1
+          }
+          check "$api/health"
+          check "$cdn/api/Items/categories"
+          check "$cdn/api/Items/search?pageSize=1"
+          id=$(printf '%s' "$body" | grep -oE '"id":"[0-9a-f-]{36}"' | head -1 | cut -d'"' -f4 || true)
+          if [ -n "$id" ]; then check "$cdn/api/Items/$id"; else echo "No item listed, item detail check skipped"; fi
+
+  # Same image as the API, serving /hubs/chat on ECS Fargate. Skipped while the realtime stack is torn down.
+  deploy-realtime:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Is the realtime stack deployed?
+        id: stack
+        run: |
+          if status=$(aws cloudformation describe-stacks --stack-name "$REALTIME_STACK_NAME" \
+              --query 'Stacks[0].StackStatus' --output text 2>/dev/null); then
+            echo "$REALTIME_STACK_NAME: $status"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$REALTIME_STACK_NAME not deployed, nothing to update"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout backend
+        if: steps.stack.outputs.exists == 'true'
+        uses: actions/checkout@v4
+
+      - name: Build image in CodeBuild (linux/arm64)
+        if: steps.stack.outputs.exists == 'true'
+        id: image
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name "$BUILD_STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          bucket=$(out SourceBucketName); project=$(out BuildProjectName)
+          tag="$(git rev-parse --short HEAD)-$(date -u +%Y%m%d%H%M%S)"
+          git archive --format=zip -o src.zip HEAD
+          aws s3 cp src.zip "s3://$bucket/src/$tag.zip" --only-show-errors
+          build=$(aws codebuild start-build --project-name "$project" \
+            --source-location-override "$bucket/src/$tag.zip" \
+            --environment-variables-override "name=IMAGE_TAG,value=$tag,type=PLAINTEXT" \
+            --query build.id --output text)
+          echo "CodeBuild $build (tag $tag)"
+          while :; do
+            status=$(aws codebuild batch-get-builds --ids "$build" --query 'builds[0].buildStatus' --output text)
+            [ "$status" != IN_PROGRESS ] && break
+            sleep 20
           done
-          echo "::error::$base/health did not return 200"; exit 1
+          if [ "$status" != SUCCEEDED ]; then
+            echo "::error::Image build $status. Logs: CloudWatch /aws/codebuild/$project"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # Previous template + previous values for every other parameter: only the task definition changes.
+      # The ECS deployment circuit breaker rolls back if the new task does not become healthy.
+      - name: Roll the hub to the new image
+        if: steps.stack.outputs.exists == 'true'
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          params=$(aws cloudformation describe-stacks --stack-name "$REALTIME_STACK_NAME" \
+            --query 'Stacks[0].Parameters[].ParameterKey' --output text | tr '\t' '\n' | while read -r k; do
+              if [ "$k" = ImageTag ]; then echo "ParameterKey=ImageTag,ParameterValue=$TAG"
+              else echo "ParameterKey=$k,UsePreviousValue=true"; fi
+            done)
+          aws cloudformation update-stack --stack-name "$REALTIME_STACK_NAME" --use-previous-template \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM --parameters $params
+          aws cloudformation wait stack-update-complete --stack-name "$REALTIME_STACK_NAME"
+          echo "Realtime hub now runs image tag $TAG"
