@@ -10,4 +10,7 @@ public sealed class NoOpChatRealtimeNotifier : IChatRealtimeNotifier
 {
     public Task BroadcastOrderMessageAsync(OrderChatEventResult evt, CancellationToken ct = default)
         => Task.CompletedTask;
+
+    public Task BroadcastStaffAlertAsync(StaffQueueAlertEvent evt, CancellationToken ct = default)
+        => Task.CompletedTask;
 }

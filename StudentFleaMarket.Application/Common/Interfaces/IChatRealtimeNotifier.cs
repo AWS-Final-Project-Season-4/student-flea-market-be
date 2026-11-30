@@ -12,7 +12,17 @@ public sealed record OrderChatEventResult(
     int BuyerUnreadCount,
     int SellerUnreadCount);
 
+public sealed record StaffQueueAlertEvent(
+    string Kind,
+    string Title,
+    string Message,
+    int PendingItemsCount,
+    int PendingSellersCount,
+    DateTime TimestampUtc);
+
 public interface IChatRealtimeNotifier
 {
     Task BroadcastOrderMessageAsync(OrderChatEventResult evt, CancellationToken ct = default);
+
+    Task BroadcastStaffAlertAsync(StaffQueueAlertEvent evt, CancellationToken ct = default);
 }

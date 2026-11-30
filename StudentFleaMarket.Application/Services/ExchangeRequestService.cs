@@ -131,12 +131,11 @@ public class ExchangeRequestService : IExchangeRequestService
         await _erRepo.SaveChangesAsync(ct);
 
         // Thông báo cho chủ món đồ được nhận.
-        await SendMailSafeAsync(
+        QueueMailSafe(
             requestedItem.Seller?.Email,
             requestedItem.Seller?.FullName,
             "Bạn nhận được yêu cầu đổi đồ mới",
-            BuildRequestMailBody(requester, requestedItem, offeredItem, request.AdditionalAmount, request.Note),
-            ct);
+            BuildRequestMailBody(requester, requestedItem, offeredItem, request.AdditionalAmount, request.Note));
 
         // Nạp lại để có đầy đủ quan hệ (Requester, RequestedItem, OfferedItem)
         // cho DTO trả về.
@@ -213,14 +212,13 @@ public class ExchangeRequestService : IExchangeRequestService
         _erRepo.Update(er);
         await _erRepo.SaveChangesAsync(ct);
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             er.Requester?.Email,
             er.Requester?.FullName,
             "Yêu cầu đổi đồ của bạn đã được chấp nhận",
             $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(er.Requester?.FullName ?? "")}</b>,</p>
                 <p>Yêu cầu đổi đồ của bạn đã được <b>chấp nhận</b>.</p>
-                <p>Hãy vào mục <b>Giao dịch</b> để khởi tạo đơn hoàn tất đổi đồ.</p>",
-            ct);
+                <p>Hãy vào mục <b>Giao dịch</b> để khởi tạo đơn hoàn tất đổi đồ.</p>");
 
         return await BuildDtoAsync(er.Id, userId, ct);
     }
@@ -247,14 +245,13 @@ public class ExchangeRequestService : IExchangeRequestService
         _erRepo.Update(er);
         await _erRepo.SaveChangesAsync(ct);
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             er.Requester?.Email,
             er.Requester?.FullName,
             "Yêu cầu đổi đồ của bạn đã bị từ chối",
             $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(er.Requester?.FullName ?? "")}</b>,</p>
                 <p>Yêu cầu đổi đồ của bạn đã bị <b>từ chối</b>.</p>
-                <p>Bạn có thể đề nghị trao đổi với món đồ khác.</p>",
-            ct);
+                <p>Bạn có thể đề nghị trao đổi với món đồ khác.</p>");
 
         return await BuildDtoAsync(er.Id, userId, ct);
     }
@@ -407,21 +404,20 @@ public class ExchangeRequestService : IExchangeRequestService
     }
 
     /// <summary>
-    /// Gửi mail nhưng nuốt lỗi — lỗi SMTP không được làm hỏng luồng nghiệp vụ.
+    /// Đưa email vào hàng đợi chạy nền và bỏ qua lỗi — không chặn HTTP request khi SMTP chậm.
     /// </summary>
-    private async Task SendMailSafeAsync(
+    private void QueueMailSafe(
         string? to,
         string? fullName,
         string subject,
-        string body,
-        CancellationToken ct)
+        string body)
     {
         if (string.IsNullOrWhiteSpace(to))
             return;
 
         try
         {
-            await _emailSender.SendAsync(to, subject, body, true, ct);
+            _emailSender.Enqueue(to, subject, body, true);
         }
         catch (Exception)
         {

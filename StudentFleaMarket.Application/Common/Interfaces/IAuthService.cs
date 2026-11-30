@@ -91,6 +91,11 @@ public interface IEmailSender
     Task SendAsync(string to, string subject, string body, bool isHtml = true, CancellationToken ct = default);
 
     /// <summary>
+    /// Đẩy email thông báo vào hàng đợi chạy nền (không chặn HTTP response).
+    /// </summary>
+    void Enqueue(string to, string subject, string body, bool isHtml = true);
+
+    /// <summary>
     /// Gửi mã OTP xác thực email.
     /// </summary>
     Task SendOtpAsync(string to, string fullName, string code, CancellationToken ct = default);

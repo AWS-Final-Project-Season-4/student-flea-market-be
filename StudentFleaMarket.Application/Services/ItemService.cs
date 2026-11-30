@@ -20,6 +20,7 @@ public class ItemService : IItemService
     private readonly IUserRepository _userRepo;
     private readonly IReviewRepository _reviewRepo;
     private readonly ITransactionRepository _txRepo;
+    private readonly IChatRealtimeNotifier _chatNotifier;
 
     public ItemService(
         IItemRepository itemRepo,
@@ -27,7 +28,8 @@ public class ItemService : IItemService
         IFavoriteRepository favoriteRepo,
         IUserRepository userRepo,
         IReviewRepository reviewRepo,
-        ITransactionRepository txRepo)
+        ITransactionRepository txRepo,
+        IChatRealtimeNotifier chatNotifier)
     {
         _itemRepo = itemRepo;
         _categoryRepo = categoryRepo;
@@ -35,6 +37,7 @@ public class ItemService : IItemService
         _userRepo = userRepo;
         _reviewRepo = reviewRepo;
         _txRepo = txRepo;
+        _chatNotifier = chatNotifier;
     }
 
     // ------------------------------------------------------------ CREATE
@@ -101,6 +104,12 @@ public class ItemService : IItemService
         }
 
         await _itemRepo.SaveChangesAsync(ct);
+
+        await BroadcastItemQueueAsync(
+            kind: "item_pending",
+            title: "Sản phẩm mới chờ duyệt",
+            message: $"{seller.FullName} vừa đăng \"{item.Title}\" ({item.ItemCode}) chờ kiểm duyệt.",
+            ct);
 
         return await BuildDetailDto(item, category, seller, favoriteCount: 0, isFavorited: false);
     }
@@ -201,7 +210,8 @@ public class ItemService : IItemService
         }
 
         // Nếu tin từng bị từ chối và chủ tin sửa lại, đưa về trạng thái Chờ duyệt.
-        if (item.Status == (int)ItemStatus.Rejected)
+        var resubmittedForApproval = item.Status == (int)ItemStatus.Rejected;
+        if (resubmittedForApproval)
         {
             item.Status = (int)ItemStatus.PendingApproval;
             item.RejectionReason = null;
@@ -212,6 +222,15 @@ public class ItemService : IItemService
         item.UpdatedAt = DateTime.UtcNow;
         _itemRepo.Update(item);
         await _itemRepo.SaveChangesAsync(ct);
+
+        if (resubmittedForApproval)
+        {
+            await BroadcastItemQueueAsync(
+                kind: "item_pending",
+                title: "Sản phẩm gửi duyệt lại",
+                message: $"{seller.FullName} vừa chỉnh sửa \"{item.Title}\" ({item.ItemCode}) gửi duyệt lại.",
+                ct);
+        }
 
         var reloaded = await _itemRepo.GetDetailAsync(itemId, ct) ?? item;
         var category = await _categoryRepo.GetByIdAsync(reloaded.CategoryId, ct);
@@ -235,6 +254,8 @@ public class ItemService : IItemService
                 "Không thể gỡ sản phẩm khi đang có giao dịch chờ hoàn tiền.",
                 "ITEM_LOCKED_FOR_REFUND");
 
+        var wasPendingApproval = item.Status == (int)ItemStatus.PendingApproval;
+
         // Soft delete — hides item from public queries while preserving transaction history
         item.IsDeleted = true;
         item.Status = (int)ItemStatus.Removed;
@@ -242,6 +263,11 @@ public class ItemService : IItemService
 
         _itemRepo.Update(item);
         await _itemRepo.SaveChangesAsync(ct);
+
+        if (wasPendingApproval)
+        {
+            await BroadcastItemQueueAsync("item_resolved", string.Empty, string.Empty, ct);
+        }
 
         return ApiResponse<object>.Ok(new { Message = "Listing removed successfully." });
     }
@@ -549,5 +575,32 @@ public class ItemService : IItemService
             CreatedAt = item.CreatedAt,
             UpdatedAt = item.UpdatedAt
         };
+    }
+
+    private async Task BroadcastItemQueueAsync(
+        string kind,
+        string title,
+        string message,
+        CancellationToken ct)
+    {
+        try
+        {
+            var pendingItems = await _itemRepo.CountByStatusAsync((int)ItemStatus.PendingApproval, ct);
+            var (_, pendingSellers) = await _userRepo.ListSellerRequestsAsync((int)SellerStatus.Pending, 1, 1, ct);
+
+            await _chatNotifier.BroadcastStaffAlertAsync(
+                new StaffQueueAlertEvent(
+                    Kind: kind,
+                    Title: title,
+                    Message: message,
+                    PendingItemsCount: pendingItems,
+                    PendingSellersCount: pendingSellers,
+                    TimestampUtc: DateTime.UtcNow),
+                ct);
+        }
+        catch (Exception)
+        {
+            // Bỏ qua lỗi SignalR để không ảnh hưởng luồng đăng/sửa tin.
+        }
     }
 }

@@ -31,13 +31,34 @@ public class EmailOptions
 
 public class EmailSender : IEmailSender
 {
+    private const int SmtpTimeoutMs = 5000;
+
     private readonly EmailOptions _options;
     private readonly ILogger<EmailSender> _logger;
+    private readonly BackgroundEmailQueue? _emailQueue;
 
-    public EmailSender(IOptions<EmailOptions> options, ILogger<EmailSender> logger)
+    public EmailSender(
+        IOptions<EmailOptions> options,
+        ILogger<EmailSender> logger,
+        BackgroundEmailQueue? emailQueue = null)
     {
         _options = options.Value;
         _logger = logger;
+        _emailQueue = emailQueue;
+    }
+
+    public void Enqueue(string to, string subject, string body, bool isHtml = true)
+    {
+        if (string.IsNullOrWhiteSpace(to))
+            return;
+
+        if (_emailQueue is not null)
+        {
+            _emailQueue.Enqueue(new EmailQueueItem(to, subject, body, isHtml));
+            return;
+        }
+
+        _logger.LogWarning("BackgroundEmailQueue is unavailable; skipping queued email to {To}.", to);
     }
 
     public async Task SendAsync(string to, string subject, string body, bool isHtml = true, CancellationToken ct = default)
@@ -53,6 +74,7 @@ public class EmailSender : IEmailSender
         using var client = new SmtpClient(_options.Host, _options.Port)
         {
             EnableSsl = _options.UseSsl,
+            Timeout = SmtpTimeoutMs,
             Credentials = string.IsNullOrWhiteSpace(_options.Username)
                 ? CredentialCache.DefaultNetworkCredentials
                 : new NetworkCredential(_options.Username, _options.Password)
@@ -75,9 +97,25 @@ public class EmailSender : IEmailSender
         };
         message.To.Add(new MailAddress(to));
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(SmtpTimeoutMs));
+
         try
         {
-            await client.SendMailAsync(message, ct);
+            await client.SendMailAsync(message, timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            if (_options.LogOnFailure)
+            {
+                _logger.LogWarning(
+                    "[EMAIL-LOG fallback] SMTP timed out after {TimeoutMs}ms. To={To} | Subject={Subject} | Body={Body}",
+                    SmtpTimeoutMs, to, subject, isHtml ? StripHtml(body) : body);
+            }
+            else
+            {
+                throw new TimeoutException($"SMTP timed out after {SmtpTimeoutMs}ms when sending email to {to}.");
+            }
         }
         catch (Exception ex) when (_options.LogOnFailure)
         {

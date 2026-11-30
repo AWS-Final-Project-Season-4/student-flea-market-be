@@ -54,6 +54,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRepository<VerificationCode>, EfRepository<VerificationCode>>();
         services.AddScoped<IRepository<ServiceAccount>, EfRepository<ServiceAccount>>();
 
+        services.AddSingleton<BackgroundEmailQueue>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IEmailSender, EmailSender>();

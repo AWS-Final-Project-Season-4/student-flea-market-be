@@ -13,15 +13,18 @@ public class ItemModerationService : IItemModerationService
     private readonly IItemRepository _itemRepo;
     private readonly IUserRepository _userRepo;
     private readonly ISupportRepository _supportRepo;
+    private readonly IChatRealtimeNotifier _chatNotifier;
 
     public ItemModerationService(
         IItemRepository itemRepo,
         IUserRepository userRepo,
-        ISupportRepository supportRepo)
+        ISupportRepository supportRepo,
+        IChatRealtimeNotifier chatNotifier)
     {
         _itemRepo = itemRepo;
         _userRepo = userRepo;
         _supportRepo = supportRepo;
+        _chatNotifier = chatNotifier;
     }
 
     public async Task<ModeratorDashboardDto> GetDashboardAsync(
@@ -112,6 +115,8 @@ public class ItemModerationService : IItemModerationService
         _itemRepo.Update(item);
         await _itemRepo.SaveChangesAsync(ct);
 
+        await BroadcastItemResolvedAsync(ct);
+
         var updated = await _itemRepo.GetModerationDetailAsync(item.Id, ct) ?? item;
         return MapQueueItem(updated);
     }
@@ -146,6 +151,8 @@ public class ItemModerationService : IItemModerationService
         _itemRepo.Update(item);
         await _itemRepo.SaveChangesAsync(ct);
 
+        await BroadcastItemResolvedAsync(ct);
+
         var updated = await _itemRepo.GetModerationDetailAsync(item.Id, ct) ?? item;
         return MapQueueItem(updated);
     }
@@ -157,6 +164,29 @@ public class ItemModerationService : IItemModerationService
 
         if (!StaffPermission.CanReviewItems(user))
             throw new ForbiddenException("Chỉ Moderator hoặc Admin mới có quyền duyệt sản phẩm.", "FORBIDDEN");
+    }
+
+    private async Task BroadcastItemResolvedAsync(CancellationToken ct)
+    {
+        try
+        {
+            var pendingItems = await _itemRepo.CountByStatusAsync((int)ItemStatus.PendingApproval, ct);
+            var (_, pendingSellers) = await _userRepo.ListSellerRequestsAsync((int)SellerStatus.Pending, 1, 1, ct);
+
+            await _chatNotifier.BroadcastStaffAlertAsync(
+                new StaffQueueAlertEvent(
+                    Kind: "item_resolved",
+                    Title: string.Empty,
+                    Message: string.Empty,
+                    PendingItemsCount: pendingItems,
+                    PendingSellersCount: pendingSellers,
+                    TimestampUtc: DateTime.UtcNow),
+                ct);
+        }
+        catch (Exception)
+        {
+            // Bỏ qua nếu broadcast thất bại.
+        }
     }
 
     private static ModerationQueueItemDto MapQueueItem(Domain.Entities.Item item) => new()

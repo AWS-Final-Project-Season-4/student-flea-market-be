@@ -143,7 +143,7 @@ public class AdminUserService : IAdminUserService
             ? $"<p><b>{removedCount}</b> Your post has been removed from the platform</p>"
             : string.Empty;
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             target.Email,
             target.FullName,
             "Your account has been locked",
@@ -151,8 +151,7 @@ public class AdminUserService : IAdminUserService
                 <p>Your account has been locked by an Administrator.</p>
                 {reasonHtml}
                 {removedHtml}
-                <p>If you believe this is a mistake, please contact the Administrator.</p>",
-            ct);
+                <p>If you believe this is a mistake, please contact the Administrator.</p>");
 
         return MapUser(target, itemCount);
     }
@@ -183,13 +182,12 @@ public class AdminUserService : IAdminUserService
 
         var itemCount = await _itemRepo.CountBySellerAsync(target.Id, ct);
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             target.Email,
             target.FullName,
             "Your acccount has been unlocked",
             $@"<p>Hi, <b>{System.Net.WebUtility.HtmlEncode(target.FullName)}</b>,</p>
-                <p>Your account has been unlocked. You can log in again as usual.</p>",
-            ct);
+                <p>Your account has been unlocked. You can log in again as usual.</p>");
 
         return MapUser(target, itemCount);
     }
@@ -306,20 +304,19 @@ public class AdminUserService : IAdminUserService
         _ => "Unknown"
     };
 
-    private async Task SendMailSafeAsync(
+    private void QueueMailSafe(
         string to,
         string fullName,
         string subject,
-        string body,
-        CancellationToken ct)
+        string body)
     {
         try
         {
-            await _emailSender.SendAsync(to, subject, body, true, ct);
+            _emailSender.Enqueue(to, subject, body, true);
         }
         catch (Exception)
         {
-            // Lỗi gửi mail không được làm hỏng thao tác quản trị.
+            // Lỗi đưa vào hàng đợi mail không được làm hỏng thao tác quản trị.
         }
     }
 }
