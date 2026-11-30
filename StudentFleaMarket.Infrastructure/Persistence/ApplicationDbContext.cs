@@ -377,6 +377,7 @@ public class AppDbContext: DbContext
         {
             entity.HasKey(m => m.Id);
             entity.Property(m => m.Content).IsRequired();
+            entity.Property(m => m.AttachmentUrl).HasMaxLength(1000);
             entity.Property(m => m.IsPinned).HasDefaultValue(false);
             entity.Property(m => m.MessageType).HasDefaultValue(0);
 

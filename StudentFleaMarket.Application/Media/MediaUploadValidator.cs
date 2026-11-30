@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using FluentValidation;
 
 namespace StudentFleaMarket.Application.Media;
@@ -31,6 +32,35 @@ internal static class ImageFileRules
             return false;
         var extension = Path.GetExtension(fileName);
         return extensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static void ApplySingleImageRules<T>(
+        AbstractValidator<T> validator,
+        Expression<Func<T, string>> fileNameSelector,
+        Expression<Func<T, string>> contentTypeSelector,
+        Expression<Func<T, long>> sizeBytesSelector,
+        long maxSizeBytes,
+        string sizeErrorMessage)
+    {
+        var getFileName = fileNameSelector.Compile();
+        var getContentType = contentTypeSelector.Compile();
+
+        validator.RuleFor(fileNameSelector)
+            .NotEmpty()
+            .MaximumLength(255)
+            .Must(IsSafeFileName)
+            .WithMessage("File name must not contain a path.");
+        validator.RuleFor(contentTypeSelector)
+            .NotEmpty()
+            .Must(AllowedContentTypes.Contains)
+            .WithMessage("Only image/jpeg, image/png, and image/webp are allowed.");
+        validator.RuleFor(sizeBytesSelector)
+            .GreaterThan(0)
+            .LessThanOrEqualTo(maxSizeBytes)
+            .WithMessage(sizeErrorMessage);
+        validator.RuleFor(x => x)
+            .Must(x => ExtensionMatchesContentType(getFileName(x), getContentType(x)))
+            .WithMessage("File extension does not match the declared content type.");
     }
 }
 
@@ -69,21 +99,35 @@ public sealed class PresignAvatarRequestValidator : AbstractValidator<PresignAva
 {
     public PresignAvatarRequestValidator(MediaUploadLimits limits)
     {
-        RuleFor(x => x.FileName)
-            .NotEmpty()
-            .MaximumLength(255)
-            .Must(ImageFileRules.IsSafeFileName)
-            .WithMessage("File name must not contain a path.");
-        RuleFor(x => x.ContentType)
-            .NotEmpty()
-            .Must(ImageFileRules.AllowedContentTypes.Contains)
-            .WithMessage("Only image/jpeg, image/png, and image/webp are allowed.");
-        RuleFor(x => x.SizeBytes)
-            .GreaterThan(0)
-            .LessThanOrEqualTo(limits.MaxAvatarSizeBytes)
-            .WithMessage($"Avatar must be at most {limits.MaxAvatarSizeBytes / (1024 * 1024)} MB.");
-        RuleFor(x => x).Must(f => ImageFileRules.ExtensionMatchesContentType(f.FileName, f.ContentType))
-            .WithMessage("File extension does not match the declared content type.");
+        ImageFileRules.ApplySingleImageRules(
+            this,
+            x => x.FileName,
+            x => x.ContentType,
+            x => x.SizeBytes,
+            limits.MaxAvatarSizeBytes,
+            $"Avatar must be at most {limits.MaxAvatarSizeBytes / (1024 * 1024)} MB.");
+    }
+}
+
+public sealed class PresignChatImageRequestValidator : AbstractValidator<PresignChatImageRequest>
+{
+    public PresignChatImageRequestValidator(MediaUploadLimits limits)
+    {
+        ImageFileRules.ApplySingleImageRules(
+            this,
+            x => x.FileName,
+            x => x.ContentType,
+            x => x.SizeBytes,
+            limits.MaxFileSizeBytes,
+            $"Image must be at most {limits.MaxFileSizeBytes / (1024 * 1024)} MB.");
+    }
+}
+
+public sealed class ConfirmChatImageRequestValidator : AbstractValidator<ConfirmChatImageRequest>
+{
+    public ConfirmChatImageRequestValidator()
+    {
+        RuleFor(x => x.ObjectKey).NotEmpty().MaximumLength(512);
     }
 }
 

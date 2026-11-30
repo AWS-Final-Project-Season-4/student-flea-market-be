@@ -44,6 +44,43 @@ public sealed record PresignAvatarRequest(string FileName, string ContentType, l
 /// <summary>Body của <c>POST /api/Profile/avatar/confirm</c> — <c>objectKey</c> lấy từ response presign.</summary>
 public sealed record ConfirmAvatarRequest(string? ObjectKey);
 
+/// <summary>Body của <c>POST /api/Chat/conversations/{id}/images/presign</c> — một ảnh đính kèm tin nhắn.</summary>
+public sealed record PresignChatImageRequest(string FileName, string ContentType, long SizeBytes);
+
+/// <summary>Body của <c>POST /api/Chat/conversations/{id}/images/confirm</c>.</summary>
+public sealed record ConfirmChatImageRequest(string? ObjectKey);
+
+/// <summary>Kết quả sau khi xác nhận ảnh chat đã upload lên S3.</summary>
+public sealed record ConfirmedChatImageDto(
+    Guid UploadId,
+    string ObjectKey,
+    string ImageUrl,
+    string ThumbnailUrl);
+
+public interface IChatMediaUploadService
+{
+    /// <summary>Presigned POST để upload ảnh chat (giữ nguyên tỷ lệ, tối đa 10 MB).</summary>
+    Task<PresignedImageUploadDto> CreatePresignedUploadAsync(
+        Guid userId,
+        Guid conversationId,
+        PresignChatImageRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Xác nhận ảnh chat đã lên S3 và trả về URL CloudFront.</summary>
+    Task<ConfirmedChatImageDto> ConfirmUploadAsync(
+        Guid userId,
+        Guid conversationId,
+        ConfirmChatImageRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Xác thực objectKey do chính user + conversation upload lên S3 và trả về URL ảnh đã xử lý.</summary>
+    Task<string> VerifyAndResolveAttachmentUrlAsync(
+        Guid userId,
+        Guid conversationId,
+        string objectKey,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IAvatarUploadService
 {
     /// <summary>Presigned POST để upload ảnh đại diện vào <c>raw/users/{userId}/avatars/</c>.</summary>

@@ -23,6 +23,7 @@ public static class MediaServiceCollectionExtensions
         services.AddSingleton<IAmazonS3>(_ => CreateS3Client(mediaStorage));
         services.AddScoped<IMediaUploadService, S3MediaUploadService>();
         services.AddScoped<IAvatarUploadService, S3AvatarUploadService>();
+        services.AddScoped<IChatMediaUploadService, S3ChatMediaUploadService>();
         return services;
     }
 

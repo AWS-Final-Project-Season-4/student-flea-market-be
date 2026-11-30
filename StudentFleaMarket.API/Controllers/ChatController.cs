@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using StudentFleaMarket.API.Hubs;
 using StudentFleaMarket.Application.Common.Interfaces;
 using StudentFleaMarket.Application.DTOs.Chat;
+using StudentFleaMarket.Application.Media;
 
 namespace StudentFleaMarket.API.Controllers;
 
@@ -37,11 +38,16 @@ namespace StudentFleaMarket.API.Controllers;
 public class ChatController : ControllerBase
 {
     private readonly IChatService _chatService;
+    private readonly IChatMediaUploadService _chatMediaUploadService;
     private readonly IHubContext<ChatHub> _hubContext;
 
-    public ChatController(IChatService chatService, IHubContext<ChatHub> hubContext)
+    public ChatController(
+        IChatService chatService,
+        IChatMediaUploadService chatMediaUploadService,
+        IHubContext<ChatHub> hubContext)
     {
         _chatService = chatService;
+        _chatMediaUploadService = chatMediaUploadService;
         _hubContext = hubContext;
     }
 
@@ -113,6 +119,28 @@ public class ChatController : ControllerBase
     {
         var result = await _chatService.SendMessageAsync(GetUserId(), id, request, ct);
         await _hubContext.Clients.Group($"conversation:{id}").SendAsync("ReceiveMessage", result, ct);
+        return Ok(result);
+    }
+
+    /// <summary>Xin presigned POST để upload ảnh minh chứng / bill chuyển khoản lên S3.</summary>
+    [HttpPost("conversations/{id:guid}/images/presign")]
+    public async Task<IActionResult> PresignChatImage(
+        Guid id,
+        [FromBody] PresignChatImageRequest request,
+        CancellationToken ct)
+    {
+        var result = await _chatMediaUploadService.CreatePresignedUploadAsync(GetUserId(), id, request, ct);
+        return Ok(result);
+    }
+
+    /// <summary>Xác nhận ảnh chat đã upload xong lên S3.</summary>
+    [HttpPost("conversations/{id:guid}/images/confirm")]
+    public async Task<IActionResult> ConfirmChatImage(
+        Guid id,
+        [FromBody] ConfirmChatImageRequest request,
+        CancellationToken ct)
+    {
+        var result = await _chatMediaUploadService.ConfirmUploadAsync(GetUserId(), id, request, ct);
         return Ok(result);
     }
 

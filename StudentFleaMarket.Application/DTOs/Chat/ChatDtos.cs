@@ -34,11 +34,14 @@ public class CreateConversationDtoValidator : AbstractValidator<CreateConversati
 /// </summary>
 public class SendMessageDto
 {
-    /// <summary>Nội dung tin nhắn (tối đa 1000 ký tự).</summary>
-    public string Content { get; set; } = null!;
+    /// <summary>Nội dung tin nhắn (tối đa 1000 ký tự; có thể bỏ trống nếu có ảnh đính kèm).</summary>
+    public string? Content { get; set; }
 
     /// <summary>Id tin nhắn được trả lời (nếu có).</summary>
     public Guid? ReplyToMessageId { get; set; }
+
+    /// <summary>Object key S3 của ảnh đã upload (dạng raw/users/{userId}/items/{conversationId}/{uploadId}.{ext}).</summary>
+    public string? AttachmentObjectKey { get; set; }
 }
 
 public class SendMessageDtoValidator : AbstractValidator<SendMessageDto>
@@ -46,8 +49,18 @@ public class SendMessageDtoValidator : AbstractValidator<SendMessageDto>
     public SendMessageDtoValidator()
     {
         RuleFor(x => x.Content)
-            .NotEmpty().WithMessage("Nội dung tin nhắn không được để trống.")
-            .MaximumLength(1000).WithMessage("Nội dung tin nhắn không được vượt quá 1000 ký tự.");
+            .NotEmpty()
+            .When(x => string.IsNullOrWhiteSpace(x.AttachmentObjectKey))
+            .WithMessage("Nội dung tin nhắn hoặc ảnh đính kèm không được để trống.");
+
+        RuleFor(x => x.Content)
+            .MaximumLength(1000)
+            .WithMessage("Nội dung tin nhắn không được vượt quá 1000 ký tự.");
+
+        RuleFor(x => x.AttachmentObjectKey)
+            .MaximumLength(512)
+            .When(x => !string.IsNullOrWhiteSpace(x.AttachmentObjectKey))
+            .WithMessage("Đường dẫn ảnh đính kèm không hợp lệ.");
     }
 }
 
@@ -105,6 +118,7 @@ public class ReplyPreviewDto
     public Guid SenderId { get; init; }
     public string SenderName { get; init; } = null!;
     public string? Content { get; init; }
+    public string? AttachmentUrl { get; init; }
     public bool IsDeleted { get; init; }
 }
 
@@ -129,6 +143,9 @@ public class MessageDto
 
     /// <summary>Nội dung tin nhắn. Nếu tin đã bị xoá thì trả về null.</summary>
     public string? Content { get; init; }
+
+    /// <summary>URL ảnh đính kèm trong tin nhắn (ví dụ bill chuyển khoản). Null nếu đã xoá hoặc không có ảnh.</summary>
+    public string? AttachmentUrl { get; init; }
 
     /// <summary>Tin nhắn đã bị xoá/thu hồi hay không.</summary>
     public bool IsDeleted { get; init; }

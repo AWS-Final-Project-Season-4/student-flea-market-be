@@ -156,7 +156,11 @@ public class ChatHub : Hub
     /// Lưu tin vào DB trước (nguồn sự thật), sau đó đẩy realtime cho cả 2 bên.
     /// Nếu gửi qua REST cũng gọi chung service nên logic không lệch.
     /// </summary>
-    public async Task SendMessage(Guid conversationId, string content, Guid? replyToMessageId = null)
+    public async Task SendMessage(
+        Guid conversationId,
+        string? content,
+        Guid? replyToMessageId = null,
+        string? attachmentObjectKey = null)
     {
         var userId = GetUserId();
 
@@ -166,7 +170,12 @@ public class ChatHub : Hub
             message = await _chatService.SendMessageAsync(
                 userId,
                 conversationId,
-                new SendMessageDto { Content = content, ReplyToMessageId = replyToMessageId },
+                new SendMessageDto
+                {
+                    Content = content,
+                    ReplyToMessageId = replyToMessageId,
+                    AttachmentObjectKey = attachmentObjectKey
+                },
                 Context.ConnectionAborted);
         }
         catch (AppException ex)

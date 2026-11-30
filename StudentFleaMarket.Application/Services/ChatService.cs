@@ -3,6 +3,7 @@ using StudentFleaMarket.Application.Common;
 using StudentFleaMarket.Application.Common.Exceptions;
 using StudentFleaMarket.Application.Common.Interfaces;
 using StudentFleaMarket.Application.DTOs.Chat;
+using StudentFleaMarket.Application.Media;
 using StudentFleaMarket.Domain.Entities;
 using StudentFleaMarket.Domain.Enums;
 
@@ -37,17 +38,20 @@ public class ChatService : IChatService
     private readonly IMessageRepository _messageRepo;
     private readonly IItemRepository _itemRepo;
     private readonly IUserRepository _userRepo;
+    private readonly IChatMediaUploadService _chatMediaUploadService;
 
     public ChatService(
         IChatRepository chatRepo,
         IMessageRepository messageRepo,
         IItemRepository itemRepo,
-        IUserRepository userRepo)
+        IUserRepository userRepo,
+        IChatMediaUploadService chatMediaUploadService)
     {
         _chatRepo = chatRepo;
         _messageRepo = messageRepo;
         _itemRepo = itemRepo;
         _userRepo = userRepo;
+        _chatMediaUploadService = chatMediaUploadService;
     }
 
     // =====================================================================
@@ -250,9 +254,12 @@ public class ChatService : IChatService
         EnsureParticipant(conversation, userId);
 
         var content = request.Content?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(content))
+        var objectKey = request.AttachmentObjectKey?.Trim();
+        var hasAttachment = !string.IsNullOrWhiteSpace(objectKey);
+
+        if (string.IsNullOrWhiteSpace(content) && !hasAttachment)
             throw new ValidationException(
-                "Nội dung tin nhắn không được để trống.",
+                "Nội dung tin nhắn hoặc ảnh đính kèm không được để trống.",
                 "MESSAGE_CONTENT_EMPTY");
 
         if (content.Length > MaxContentLength)
@@ -269,6 +276,16 @@ public class ChatService : IChatService
                     "REPLY_MESSAGE_NOT_FOUND");
         }
 
+        string? attachmentUrl = null;
+        if (hasAttachment)
+        {
+            attachmentUrl = await _chatMediaUploadService.VerifyAndResolveAttachmentUrlAsync(
+                userId,
+                conversationId,
+                objectKey!,
+                ct);
+        }
+
         var now = DateTime.UtcNow;
 
         var message = new Message
@@ -277,6 +294,7 @@ public class ChatService : IChatService
             ConversationId = conversationId,
             SenderId = userId,
             Content = content,
+            AttachmentUrl = attachmentUrl,
             IsRead = false,
             IsDeleted = false,
             SentAt = now,
@@ -290,7 +308,7 @@ public class ChatService : IChatService
         var trackedConv = await _chatRepo.GetByIdAsync(conversationId, ct);
         if (trackedConv is not null)
         {
-            trackedConv.LastMessage = BuildPreview(content);
+            trackedConv.LastMessage = BuildMessagePreview(content, attachmentUrl);
             trackedConv.LastMessageAt = now;
             await _chatRepo.SaveChangesAsync(ct);
         }
@@ -635,6 +653,19 @@ public class ChatService : IChatService
         return normalized[..MaxPreviewLength] + "…";
     }
 
+    private static string BuildMessagePreview(string? content, string? attachmentUrl)
+    {
+        var trimmed = content?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(attachmentUrl))
+        {
+            return string.IsNullOrWhiteSpace(trimmed)
+                ? "📷 Đã gửi một hình ảnh"
+                : BuildPreview($"📷 {trimmed}");
+        }
+
+        return BuildPreview(trimmed);
+    }
+
     private async Task SyncConversationLastMessageAsync(Guid conversationId, CancellationToken ct)
     {
         var latest = await _chatRepo.GetLatestMessageAsync(conversationId, ct);
@@ -645,7 +676,7 @@ public class ChatService : IChatService
             ? "Tin nhắn đã được thu hồi"
             : latest.MessageType == 2
                 ? $"Sản phẩm: {latest.RelatedItem?.Title ?? latest.Content}"
-                : BuildPreview(latest.Content);
+                : BuildMessagePreview(latest.Content, latest.AttachmentUrl);
         trackedConv.LastMessageAt = latest.SentAt;
         await _chatRepo.SaveChangesAsync(ct);
     }
@@ -657,7 +688,8 @@ public class ChatService : IChatService
         SenderId = message.SenderId,
         SenderName = message.Sender?.FullName ?? "",
         SenderAvatarUrl = message.Sender?.AvatarUrl,
-        Content = message.IsDeleted ? null : message.Content,
+        Content = message.IsDeleted ? null : (string.IsNullOrEmpty(message.Content) ? null : message.Content),
+        AttachmentUrl = message.IsDeleted ? null : message.AttachmentUrl,
         IsDeleted = message.IsDeleted,
         IsRead = message.IsRead,
         MessageType = message.MessageType,
@@ -679,7 +711,8 @@ public class ChatService : IChatService
                 Id = message.ReplyToMessage.Id,
                 SenderId = message.ReplyToMessage.SenderId,
                 SenderName = message.ReplyToMessage.Sender?.FullName ?? "",
-                Content = message.ReplyToMessage.IsDeleted ? null : message.ReplyToMessage.Content,
+                Content = message.ReplyToMessage.IsDeleted ? null : (string.IsNullOrEmpty(message.ReplyToMessage.Content) ? null : message.ReplyToMessage.Content),
+                AttachmentUrl = message.ReplyToMessage.IsDeleted ? null : message.ReplyToMessage.AttachmentUrl,
                 IsDeleted = message.ReplyToMessage.IsDeleted
             },
         Reactions = message.IsDeleted

@@ -49,6 +49,9 @@ public class Message
     /// <summary>Id sản phẩm gắn với thẻ ngữ cảnh hoặc thông báo đơn hàng (nếu có).</summary>
     public Guid? RelatedItemId { get; set; }
 
+    /// <summary>URL ảnh đính kèm trong tin nhắn (ví dụ bill chuyển khoản, ảnh minh chứng).</summary>
+    public string? AttachmentUrl { get; set; }
+
     // Navigation Properties
     public Conversation Conversation { get; set; } = null!;
     public ApplicationUser Sender { get; set; } = null!;
