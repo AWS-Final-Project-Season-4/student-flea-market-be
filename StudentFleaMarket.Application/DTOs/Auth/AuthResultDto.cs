@@ -1,3 +1,5 @@
+using StudentFleaMarket.Application.DTOs.Trust;
+
 namespace StudentFleaMarket.Application.DTOs.Auth;
 
 public class UserDto
@@ -8,6 +10,8 @@ public class UserDto
     public string? Username { get; set; }
     public string? PhoneNumber { get; set; }
     public string? AvatarUrl { get; set; }
+    public string? CoverUrl { get; set; }
+    public string? Bio { get; set; }
     public string? SchoolName { get; set; }
     public string? StudentCode { get; set; }
     public string? CommonArea { get; set; }
@@ -72,6 +76,11 @@ public class UserDto
     /// Tài khoản đang bị cấm hay không.
     /// </summary>
     public bool IsBanned { get; set; }
+
+    // ------------------------------------------------------------ PROFILE & TRUST
+    public int FollowersCount { get; set; }
+    public int FollowingCount { get; set; }
+    public TrustMetricsDto? Trust { get; set; }
 }
 
 public class AuthResultDto

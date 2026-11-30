@@ -76,4 +76,28 @@ public interface ISellerService
         Guid sellerId,
         Guid? viewerId,
         CancellationToken ct = default);
+
+    Task<FollowToggleResultDto> FollowUserAsync(
+        Guid followerId,
+        Guid targetUserId,
+        CancellationToken ct = default);
+
+    Task<FollowToggleResultDto> UnfollowUserAsync(
+        Guid followerId,
+        Guid targetUserId,
+        CancellationToken ct = default);
+
+    Task<PagedResult<FollowUserDto>> ListFollowersAsync(
+        Guid targetUserId,
+        Guid? viewerId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default);
+
+    Task<PagedResult<FollowUserDto>> ListFollowingAsync(
+        Guid targetUserId,
+        Guid? viewerId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default);
 }

@@ -23,6 +23,14 @@ public class ChatRepository : EfRepository<Conversation>, IChatRepository
             .AsNoTracking()
             .FirstOrDefaultAsync(c => c.ItemId == itemId && c.BuyerId == buyerId, ct);
 
+    public Task<Conversation?> GetByPairAsync(
+        Guid pairUser1Id,
+        Guid pairUser2Id,
+        CancellationToken ct = default)
+        => DbSet
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.PairUser1Id == pairUser1Id && c.PairUser2Id == pairUser2Id, ct);
+
     public Task<Conversation?> GetDetailAsync(Guid id, CancellationToken ct = default)
         => DbSet
             .AsNoTracking()
@@ -109,8 +117,11 @@ public class ChatRepository : EfRepository<Conversation>, IChatRepository
         };
 
         var messages = await q
+            .IgnoreQueryFilters()
             .Include(m => m.Sender)
             .Include(m => m.PinnedBy)
+            .Include(m => m.RelatedItem!)
+                .ThenInclude(i => i.Images)
             .Include(m => m.ReplyToMessage!)
                 .ThenInclude(r => r.Sender)
             .Include(m => m.Reactions)
@@ -167,8 +178,11 @@ public class ChatRepository : EfRepository<Conversation>, IChatRepository
     public Task<List<Message>> ListPinnedMessagesAsync(Guid conversationId, CancellationToken ct = default)
         => _messages
             .AsNoTracking()
+            .IgnoreQueryFilters()
             .Include(m => m.Sender)
             .Include(m => m.PinnedBy)
+            .Include(m => m.RelatedItem!)
+                .ThenInclude(i => i.Images)
             .Include(m => m.ReplyToMessage!)
                 .ThenInclude(r => r.Sender)
             .Include(m => m.Reactions)
@@ -180,6 +194,8 @@ public class ChatRepository : EfRepository<Conversation>, IChatRepository
     public Task<Message?> GetLatestMessageAsync(Guid conversationId, CancellationToken ct = default)
         => _messages
             .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Include(m => m.RelatedItem)
             .Where(m => m.ConversationId == conversationId)
             .OrderByDescending(m => m.SentAt)
             .FirstOrDefaultAsync(ct);
@@ -196,8 +212,11 @@ public class MessageRepository : EfRepository<Message>, IMessageRepository
         CancellationToken ct = default)
         => DbSet
             .AsNoTracking()
+            .IgnoreQueryFilters()
             .Include(m => m.Sender)
             .Include(m => m.PinnedBy)
+            .Include(m => m.RelatedItem!)
+                .ThenInclude(i => i.Images)
             .Include(m => m.ReplyToMessage!)
                 .ThenInclude(r => r.Sender)
             .Include(m => m.Reactions)
@@ -211,8 +230,11 @@ public class MessageRepository : EfRepository<Message>, IMessageRepository
     public Task<Message?> GetWithSenderAsync(Guid id, CancellationToken ct = default)
         => DbSet
             .AsNoTracking()
+            .IgnoreQueryFilters()
             .Include(m => m.Sender)
             .Include(m => m.PinnedBy)
+            .Include(m => m.RelatedItem!)
+                .ThenInclude(i => i.Images)
             .Include(m => m.ReplyToMessage!)
                 .ThenInclude(r => r.Sender)
             .Include(m => m.Reactions)

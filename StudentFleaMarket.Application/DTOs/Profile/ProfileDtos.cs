@@ -7,6 +7,8 @@ public class UpdateProfileRequestDto
     public string? FullName { get; set; }
     public string? PhoneNumber { get; set; }
     public string? AvatarUrl { get; set; }
+    public string? CoverUrl { get; set; }
+    public string? Bio { get; set; }
     public string? SchoolName { get; set; }
     public string? StudentCode { get; set; }
     public string? CommonArea { get; set; }
@@ -31,6 +33,14 @@ public class UpdateProfileRequestDtoValidator : AbstractValidator<UpdateProfileR
         RuleFor(x => x.AvatarUrl)
             .MaximumLength(500).WithMessage("Avatar URL must not exceed 500 characters.")
             .When(x => !string.IsNullOrWhiteSpace(x.AvatarUrl));
+
+        RuleFor(x => x.CoverUrl)
+            .MaximumLength(500).WithMessage("Cover URL must not exceed 500 characters.")
+            .When(x => !string.IsNullOrWhiteSpace(x.CoverUrl));
+
+        RuleFor(x => x.Bio)
+            .MaximumLength(500).WithMessage("Bio must not exceed 500 characters.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Bio));
 
         RuleFor(x => x.SchoolName)
             .MaximumLength(200).WithMessage("School name must not exceed 200 characters.")

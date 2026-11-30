@@ -109,3 +109,16 @@ public interface IServiceAccountRepository : IRepository<ServiceAccount>
 {
     Task<ServiceAccount?> GetByApiKeyHashAsync(string apiKeyHash, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Repository quản lý quan hệ theo dõi (Follower -> Following).
+/// </summary>
+public interface IUserFollowRepository : IRepository<UserFollow>
+{
+    Task<int> CountFollowersAsync(Guid userId, CancellationToken ct = default);
+    Task<int> CountFollowingAsync(Guid userId, CancellationToken ct = default);
+    Task<bool> IsFollowingAsync(Guid followerId, Guid followingId, CancellationToken ct = default);
+    Task<HashSet<Guid>> GetFollowingIdsAsync(Guid followerId, IEnumerable<Guid> candidateTargetIds, CancellationToken ct = default);
+    Task<(List<ApplicationUser> Users, int TotalCount)> ListFollowersAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);
+    Task<(List<ApplicationUser> Users, int TotalCount)> ListFollowingAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);
+}

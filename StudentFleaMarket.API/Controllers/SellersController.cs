@@ -53,6 +53,49 @@ public class SellersController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("{sellerId:guid}/follow")]
+    public async Task<IActionResult> Follow(Guid sellerId, CancellationToken ct)
+    {
+        var userId = GetRequiredUserId();
+        var result = await _sellerService.FollowUserAsync(userId, sellerId, ct);
+        return Ok(result);
+    }
+
+    [HttpDelete("{sellerId:guid}/follow")]
+    public async Task<IActionResult> Unfollow(Guid sellerId, CancellationToken ct)
+    {
+        var userId = GetRequiredUserId();
+        var result = await _sellerService.UnfollowUserAsync(userId, sellerId, ct);
+        return Ok(result);
+    }
+
+    [HttpGet("{sellerId:guid}/followers")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Followers(Guid sellerId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+    {
+        var result = await _sellerService.ListFollowersAsync(sellerId, GetOptionalUserId(), page, pageSize, ct);
+        return Ok(result);
+    }
+
+    [HttpGet("{sellerId:guid}/following")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Following(Guid sellerId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+    {
+        var result = await _sellerService.ListFollowingAsync(sellerId, GetOptionalUserId(), page, pageSize, ct);
+        return Ok(result);
+    }
+
+    private Guid GetRequiredUserId()
+    {
+        var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub");
+
+        if (!Guid.TryParse(raw, out var userId))
+            throw new UnauthorizedAccessException("Invalid Token.");
+
+        return userId;
+    }
+
     private Guid? GetOptionalUserId()
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)

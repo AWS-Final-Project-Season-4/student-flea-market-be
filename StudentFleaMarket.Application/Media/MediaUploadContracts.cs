@@ -57,6 +57,21 @@ public interface IAvatarUploadService
 
     /// <summary>Gỡ ảnh đại diện (đặt <c>AvatarUrl</c> về null).</summary>
     Task<UserDto> RemoveAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Presigned POST để upload ảnh bìa (tỷ lệ ngang) qua pipeline xử lý ảnh không cắt vuông.</summary>
+    Task<PresignedImageUploadDto> CreateCoverPresignedUploadAsync(
+        Guid userId,
+        PresignAvatarRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Kiểm tra ảnh bìa đã lên S3 rồi ghi URL bản đã xử lý (CloudFront) vào <c>User.CoverUrl</c>.</summary>
+    Task<UserDto> ConfirmCoverUploadAsync(
+        Guid userId,
+        ConfirmAvatarRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Gỡ ảnh bìa (đặt <c>CoverUrl</c> về null).</summary>
+    Task<UserDto> RemoveCoverAsync(Guid userId, CancellationToken cancellationToken = default);
 }
 
 public interface IMediaUploadService

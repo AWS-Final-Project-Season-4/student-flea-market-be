@@ -26,6 +26,7 @@ public class SellerService : ISellerService
     private readonly IItemRepository _itemRepo;
     private readonly ITrustService _trustService;
     private readonly IReviewRepository _reviewRepo;
+    private readonly IUserFollowRepository _followRepo;
     private readonly IEmailSender _emailSender;
     private readonly IChatRealtimeNotifier _chatNotifier;
 
@@ -34,6 +35,7 @@ public class SellerService : ISellerService
         IItemRepository itemRepo,
         ITrustService trustService,
         IReviewRepository reviewRepo,
+        IUserFollowRepository followRepo,
         IEmailSender emailSender,
         IChatRealtimeNotifier chatNotifier)
     {
@@ -41,6 +43,7 @@ public class SellerService : ISellerService
         _itemRepo = itemRepo;
         _trustService = trustService;
         _reviewRepo = reviewRepo;
+        _followRepo = followRepo;
         _emailSender = emailSender;
         _chatNotifier = chatNotifier;
     }
@@ -408,20 +411,172 @@ public class SellerService : ISellerService
             });
         }
 
+        // Số lượt theo dõi & trạng thái người xem đang theo dõi.
+        var followersCount = await _followRepo.CountFollowersAsync(sellerId, ct);
+        var followingCount = await _followRepo.CountFollowingAsync(sellerId, ct);
+        var isFollowedByViewer = viewerId.HasValue && viewerId.Value != sellerId
+            && await _followRepo.IsFollowingAsync(viewerId.Value, sellerId, ct);
+
         return new SellerProfileDto
         {
             Id = seller.Id,
             FullName = seller.FullName,
+            Username = seller.Username,
             AvatarUrl = seller.AvatarUrl,
+            CoverUrl = seller.CoverUrl,
+            Bio = seller.Bio,
             SchoolName = seller.SchoolName,
             StudentCode = seller.StudentCode,
             CommonArea = seller.CommonArea,
+            Dormitory = seller.Dormitory,
+            IsEmailVerified = seller.IsEmailVerified,
+            SellerStatus = seller.SellerStatus,
+            CanSell = SellerPermission.CanSell(seller),
+            FollowersCount = followersCount,
+            FollowingCount = followingCount,
+            IsFollowedByViewer = isFollowedByViewer,
             MemberSince = seller.CreatedAt,
             SellerApprovedAt = seller.SellerApprovedAt,
             ActiveItemCount = activeItemCount,
             Trust = trust,
             RecentReviews = recentReviews,
             HasViewerReviewed = hasViewerReviewed
+        };
+    }
+
+    public async Task<FollowToggleResultDto> FollowUserAsync(
+        Guid followerId,
+        Guid targetUserId,
+        CancellationToken ct = default)
+    {
+        if (followerId == targetUserId)
+            throw new ValidationException("Bạn không thể tự theo dõi chính mình.", "CANNOT_FOLLOW_SELF");
+
+        var target = await _userRepo.GetByIdAsync(targetUserId, ct)
+            ?? throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+        if (target.Role == (int)UserRole.AiService)
+            throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+
+        var exists = await _followRepo.IsFollowingAsync(followerId, targetUserId, ct);
+        if (!exists)
+        {
+            await _followRepo.AddAsync(new UserFollow
+            {
+                FollowerId = followerId,
+                FollowingId = targetUserId,
+                CreatedAt = DateTime.UtcNow
+            }, ct);
+            await _followRepo.SaveChangesAsync(ct);
+        }
+
+        var count = await _followRepo.CountFollowersAsync(targetUserId, ct);
+        return new FollowToggleResultDto
+        {
+            TargetUserId = targetUserId,
+            IsFollowing = true,
+            FollowersCount = count
+        };
+    }
+
+    public async Task<FollowToggleResultDto> UnfollowUserAsync(
+        Guid followerId,
+        Guid targetUserId,
+        CancellationToken ct = default)
+    {
+        var follow = await _followRepo.FirstOrDefaultAsync(
+            f => f.FollowerId == followerId && f.FollowingId == targetUserId, ct);
+        if (follow is not null)
+        {
+            _followRepo.Remove(follow);
+            await _followRepo.SaveChangesAsync(ct);
+        }
+
+        var count = await _followRepo.CountFollowersAsync(targetUserId, ct);
+        return new FollowToggleResultDto
+        {
+            TargetUserId = targetUserId,
+            IsFollowing = false,
+            FollowersCount = count
+        };
+    }
+
+    public async Task<PagedResult<FollowUserDto>> ListFollowersAsync(
+        Guid targetUserId,
+        Guid? viewerId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var target = await _userRepo.GetByIdAsync(targetUserId, ct)
+            ?? throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+        if (target.Role == (int)UserRole.AiService)
+            throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+
+        var (users, total) = await _followRepo.ListFollowersAsync(targetUserId, page, pageSize, ct);
+        return await MapFollowPageAsync(users, total, page, pageSize, viewerId, ct);
+    }
+
+    public async Task<PagedResult<FollowUserDto>> ListFollowingAsync(
+        Guid targetUserId,
+        Guid? viewerId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var target = await _userRepo.GetByIdAsync(targetUserId, ct)
+            ?? throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+        if (target.Role == (int)UserRole.AiService)
+            throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+
+        var (users, total) = await _followRepo.ListFollowingAsync(targetUserId, page, pageSize, ct);
+        return await MapFollowPageAsync(users, total, page, pageSize, viewerId, ct);
+    }
+
+    private async Task<PagedResult<FollowUserDto>> MapFollowPageAsync(
+        List<ApplicationUser> users,
+        int total,
+        int page,
+        int pageSize,
+        Guid? viewerId,
+        CancellationToken ct)
+    {
+        var pageNo = page < 1 ? 1 : page;
+        var size = pageSize is < 1 or > 50 ? 20 : pageSize;
+
+        if (users.Count == 0)
+            return new PagedResult<FollowUserDto> { Items = [], TotalCount = total, Page = pageNo, PageSize = size };
+
+        var userIds = users.Select(u => u.Id).ToList();
+        var trustByUser = await _trustService.GetMetricsBatchAsync(userIds, ct);
+        var viewerFollowing = viewerId.HasValue
+            ? await _followRepo.GetFollowingIdsAsync(viewerId.Value, userIds, ct)
+            : [];
+
+        var items = users.Select(u =>
+        {
+            trustByUser.TryGetValue(u.Id, out var trust);
+            return new FollowUserDto
+            {
+                Id = u.Id,
+                FullName = u.FullName,
+                Username = u.Username,
+                AvatarUrl = u.AvatarUrl,
+                SchoolName = u.SchoolName,
+                IsEmailVerified = u.IsEmailVerified,
+                CanSell = SellerPermission.CanSell(u),
+                TrustPoints = trust?.TrustPoints ?? 0,
+                RankName = trust?.RankName ?? "Người bán mới",
+                HasVerifiedBadge = trust?.HasVerifiedBadge ?? false,
+                IsFollowedByViewer = viewerFollowing.Contains(u.Id)
+            };
+        }).ToList();
+
+        return new PagedResult<FollowUserDto>
+        {
+            Items = items,
+            TotalCount = total,
+            Page = pageNo,
+            PageSize = size
         };
     }
 

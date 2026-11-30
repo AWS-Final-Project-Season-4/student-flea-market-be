@@ -206,3 +206,85 @@ public class ServiceAccountRepository : EfRepository<ServiceAccount>, IServiceAc
     public Task<ServiceAccount?> GetByApiKeyHashAsync(string apiKeyHash, CancellationToken ct = default)
         => DbSet.FirstOrDefaultAsync(s => s.ApiKeyHash == apiKeyHash, ct);
 }
+
+public class UserFollowRepository : EfRepository<UserFollow>, IUserFollowRepository
+{
+    public UserFollowRepository(AppDbContext dbContext) : base(dbContext) { }
+
+    public Task<int> CountFollowersAsync(Guid userId, CancellationToken ct = default)
+        => DbSet.CountAsync(f => f.FollowingId == userId, ct);
+
+    public Task<int> CountFollowingAsync(Guid userId, CancellationToken ct = default)
+        => DbSet.CountAsync(f => f.FollowerId == userId, ct);
+
+    public Task<bool> IsFollowingAsync(Guid followerId, Guid followingId, CancellationToken ct = default)
+        => DbSet.AnyAsync(f => f.FollowerId == followerId && f.FollowingId == followingId, ct);
+
+    public async Task<HashSet<Guid>> GetFollowingIdsAsync(
+        Guid followerId,
+        IEnumerable<Guid> candidateTargetIds,
+        CancellationToken ct = default)
+    {
+        var ids = candidateTargetIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        var matched = await DbSet.AsNoTracking()
+            .Where(f => f.FollowerId == followerId && ids.Contains(f.FollowingId))
+            .Select(f => f.FollowingId)
+            .ToListAsync(ct);
+
+        return matched.ToHashSet();
+    }
+
+    public async Task<(List<ApplicationUser> Users, int TotalCount)> ListFollowersAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var q = DbSet.AsNoTracking()
+            .Where(f => f.FollowingId == userId)
+            .OrderByDescending(f => f.CreatedAt)
+            .Select(f => f.Follower);
+
+        return await PaginateAsync(q, page, pageSize, ct);
+    }
+
+    public async Task<(List<ApplicationUser> Users, int TotalCount)> ListFollowingAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        var q = DbSet.AsNoTracking()
+            .Where(f => f.FollowerId == userId)
+            .OrderByDescending(f => f.CreatedAt)
+            .Select(f => f.Following);
+
+        return await PaginateAsync(q, page, pageSize, ct);
+    }
+
+    private static async Task<(List<ApplicationUser> Users, int TotalCount)> PaginateAsync(
+        IQueryable<ApplicationUser> query,
+        int page,
+        int pageSize,
+        CancellationToken ct)
+    {
+        var total = await query.CountAsync(ct);
+        var pageNo = page < 1 ? 1 : page;
+        var size = pageSize switch
+        {
+            < 1 => 20,
+            > 50 => 50,
+            _ => pageSize
+        };
+
+        var users = await query
+            .Skip((pageNo - 1) * size)
+            .Take(size)
+            .ToListAsync(ct);
+
+        return (users, total);
+    }
+}

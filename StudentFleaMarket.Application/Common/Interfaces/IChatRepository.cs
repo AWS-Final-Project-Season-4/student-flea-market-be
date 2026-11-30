@@ -14,6 +14,11 @@ public interface IChatRepository : IRepository<Conversation>
     Task<Conversation?> GetByItemAndBuyerAsync(Guid itemId, Guid buyerId, CancellationToken ct = default);
 
     /// <summary>
+    /// Tìm hội thoại duy nhất theo cặp người dùng chuẩn hóa (PairUser1Id &lt;= PairUser2Id).
+    /// </summary>
+    Task<Conversation?> GetByPairAsync(Guid pairUser1Id, Guid pairUser2Id, CancellationToken ct = default);
+
+    /// <summary>
     /// Lấy hội thoại kèm quan hệ (Item, Buyer, Seller, Messages) — dùng để
     /// kiểm tra quyền tham gia và dựng DTO.
     /// </summary>

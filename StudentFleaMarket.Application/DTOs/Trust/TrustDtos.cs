@@ -80,4 +80,26 @@ public class TrustMetricsDto
     /// Tài khoản này có bị cảnh báo không (đã có vi phạm được xác nhận).
     /// </summary>
     public bool HasWarning => Level == (int)TrustLevel.Warning;
+
+    // ------------------------------------------------- Điểm tín nhiệm & Rank
+
+    /// <summary>
+    /// Điểm tín nhiệm tích luỹ từ số đơn bán thành công không vi phạm và điểm đánh giá.
+    /// </summary>
+    public int TrustPoints { get; init; }
+
+    /// <summary>Tên bậc tín nhiệm hiện tại (vd: "Người bán mới", "Seller Uy tín", "Đối tác Vàng").</summary>
+    public string RankName { get; init; } = "Người bán mới";
+
+    /// <summary>Tên bậc tín nhiệm kế tiếp (null nếu đã đạt bậc cao nhất hoặc đang bị cảnh báo).</summary>
+    public string? NextRankName { get; init; }
+
+    /// <summary>Mốc điểm của bậc kế tiếp.</summary>
+    public int? NextRankThreshold { get; init; }
+
+    /// <summary>Số điểm còn thiếu để lên bậc kế tiếp.</summary>
+    public int PointsToNextRank { get; init; }
+
+    /// <summary>Đã đạt tích xanh uy tín (cấp khi điểm tín nhiệm cao và không có vi phạm).</summary>
+    public bool HasVerifiedBadge { get; init; }
 }

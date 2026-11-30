@@ -120,4 +120,65 @@ public static class TrustPolicy
     /// Ngưỡng "đánh giá tệ" — dùng để gợi ý cho người dùng trước khi giao dịch.
     /// </summary>
     public const decimal LowRatingThreshold = 3.0m;
+
+    /// <summary>
+    /// Ngưỡng tối thiểu điểm tín nhiệm để mở khoá tích xanh xác thực uy tín.
+    /// </summary>
+    public const int VerifiedMinTrustPoints = 100;
+
+    /// <summary>
+    /// Ngưỡng điểm để đạt bậc Đối tác Vàng.
+    /// </summary>
+    public const int GoldPartnerMinTrustPoints = 250;
+
+    /// <summary>
+    /// Ngưỡng điểm để đạt bậc Người bán tin cậy.
+    /// </summary>
+    public const int TrustedSellerMinTrustPoints = 30;
+
+    /// <summary>
+    /// Tính điểm tín nhiệm tổng hợp dựa trên đơn bán thành công, điểm đánh giá
+    /// của người mua (chỉ tính đơn có giá trị &gt; 0, chưa bị vô hiệu) và vi phạm đã xác nhận.
+    /// </summary>
+    public static int CalculateTrustPoints(
+        int completedSales,
+        decimal? averageRating,
+        int ratingCount,
+        int confirmedReports)
+    {
+        var salesScore = Math.Max(0, completedSales) * 10;
+        var ratingScore = ratingCount > 0 && averageRating.HasValue
+            ? (int)Math.Round((double)(ratingCount * averageRating.Value) * 2.0, MidpointRounding.AwayFromZero)
+            : 0;
+        var penalty = Math.Max(0, confirmedReports) * 50;
+        return Math.Max(0, salesScore + ratingScore - penalty);
+    }
+
+    /// <summary>
+    /// Xếp bậc tín nhiệm, tiến độ lên bậc tiếp theo và điều kiện cấp tích xanh uy tín.
+    /// </summary>
+    public static (int TrustPoints, string RankName, string? NextRankName, int? NextRankThreshold, int PointsToNextRank, bool HasVerifiedBadge) EvaluateRank(
+        int completedSales,
+        decimal? averageRating,
+        int ratingCount,
+        int confirmedReports)
+    {
+        var points = CalculateTrustPoints(completedSales, averageRating, ratingCount, confirmedReports);
+
+        if (confirmedReports >= WarningMinConfirmedReports)
+            return (points, "Cần cảnh giác", null, null, 0, false);
+
+        var goodRating = !averageRating.HasValue || averageRating.Value >= 4.0m;
+
+        if (points >= GoldPartnerMinTrustPoints)
+            return (points, "Đối tác Vàng", null, null, 0, goodRating);
+
+        if (points >= VerifiedMinTrustPoints)
+            return (points, "Seller Uy tín", "Đối tác Vàng", GoldPartnerMinTrustPoints, GoldPartnerMinTrustPoints - points, goodRating);
+
+        if (points >= TrustedSellerMinTrustPoints)
+            return (points, "Người bán tin cậy", "Seller Uy tín", VerifiedMinTrustPoints, VerifiedMinTrustPoints - points, false);
+
+        return (points, "Người bán mới", "Người bán tin cậy", TrustedSellerMinTrustPoints, TrustedSellerMinTrustPoints - points, false);
+    }
 }

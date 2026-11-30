@@ -22,37 +22,16 @@ internal sealed class S3AvatarUploadService(
     MediaStorageOptions options,
     MediaUploadLimits limits) : IAvatarUploadService
 {
-    public async Task<PresignedImageUploadDto> CreatePresignedUploadAsync(
+    public Task<PresignedImageUploadDto> CreatePresignedUploadAsync(
         Guid userId,
         PresignAvatarRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        await EnsureActiveUserAsync(userId, cancellationToken);
-
-        var uploadId = Guid.NewGuid();
-        var objectKey = MediaUploadRules.CreateAvatarObjectKey(userId, uploadId, request.ContentType);
-        var expiresAt = MediaUploadRules.CalculateExpiry(DateTime.UtcNow, options.PresignedUrlExpiryMinutes);
-
-        var presignedRequest = new CreatePresignedPostRequest
-        {
-            BucketName = options.BucketName,
-            Key = objectKey,
-            Expires = expiresAt
-        };
-        presignedRequest.Fields["Content-Type"] = request.ContentType;
-        presignedRequest.Conditions.Add(S3PostCondition.ContentLengthRange(request.SizeBytes, request.SizeBytes));
-        var presignedPost = await s3.CreatePresignedPostAsync(presignedRequest);
-
-        return new PresignedImageUploadDto(
-            uploadId,
-            objectKey,
-            presignedPost.Url,
-            "POST",
-            presignedPost.Fields,
-            request.SizeBytes,
-            expiresAt,
-            $"{MediaUrls.Root(options)}/{MediaUploadRules.AvatarProcessedPrefix(userId, uploadId)}/");
-    }
+        CancellationToken cancellationToken = default) =>
+        CreateSingleUploadAsync(
+            userId,
+            request,
+            uploadId => MediaUploadRules.CreateAvatarObjectKey(userId, uploadId, request.ContentType),
+            uploadId => MediaUploadRules.AvatarProcessedPrefix(userId, uploadId),
+            cancellationToken);
 
     public async Task<UserDto> ConfirmUploadAsync(
         Guid userId,
@@ -82,6 +61,81 @@ internal sealed class S3AvatarUploadService(
             await dbContext.SaveChangesAsync(cancellationToken);
         }
         return AuthService.MapUser(user);
+    }
+
+    public Task<PresignedImageUploadDto> CreateCoverPresignedUploadAsync(
+        Guid userId,
+        PresignAvatarRequest request,
+        CancellationToken cancellationToken = default) =>
+        CreateSingleUploadAsync(
+            userId,
+            request,
+            // Dùng nhánh items/{userId} để Lambda giữ đúng tỷ lệ ảnh bìa ngang thay vì cắt vuông.
+            uploadId => MediaUploadRules.CreateObjectKey(userId, userId, uploadId, request.ContentType),
+            uploadId => MediaUploadRules.ProcessedPrefix(userId, uploadId),
+            cancellationToken);
+
+    public async Task<UserDto> ConfirmCoverUploadAsync(
+        Guid userId,
+        ConfirmAvatarRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!MediaUploadRules.TryParseRawObjectKey(request.ObjectKey, userId, userId, out var uploadId))
+            throw new ValidationException("Object key does not belong to this user's cover upload.", "INVALID_OBJECT_KEY");
+
+        var user = await EnsureActiveUserAsync(userId, cancellationToken);
+        await EnsureRawObjectUploadedAsync(request.ObjectKey!, cancellationToken);
+
+        user.CoverUrl = $"{MediaUrls.Root(options)}/{MediaUploadRules.ProcessedPrefix(userId, uploadId)}/large.webp";
+        user.UpdatedAt = DateTime.UtcNow;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return AuthService.MapUser(user);
+    }
+
+    public async Task<UserDto> RemoveCoverAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await EnsureActiveUserAsync(userId, cancellationToken);
+        if (user.CoverUrl is not null)
+        {
+            user.CoverUrl = null;
+            user.UpdatedAt = DateTime.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        return AuthService.MapUser(user);
+    }
+
+    private async Task<PresignedImageUploadDto> CreateSingleUploadAsync(
+        Guid userId,
+        PresignAvatarRequest request,
+        Func<Guid, string> buildObjectKey,
+        Func<Guid, string> buildProcessedPrefix,
+        CancellationToken cancellationToken)
+    {
+        await EnsureActiveUserAsync(userId, cancellationToken);
+
+        var uploadId = Guid.NewGuid();
+        var objectKey = buildObjectKey(uploadId);
+        var expiresAt = MediaUploadRules.CalculateExpiry(DateTime.UtcNow, options.PresignedUrlExpiryMinutes);
+
+        var presignedRequest = new CreatePresignedPostRequest
+        {
+            BucketName = options.BucketName,
+            Key = objectKey,
+            Expires = expiresAt
+        };
+        presignedRequest.Fields["Content-Type"] = request.ContentType;
+        presignedRequest.Conditions.Add(S3PostCondition.ContentLengthRange(request.SizeBytes, request.SizeBytes));
+        var presignedPost = await s3.CreatePresignedPostAsync(presignedRequest);
+
+        return new PresignedImageUploadDto(
+            uploadId,
+            objectKey,
+            presignedPost.Url,
+            "POST",
+            presignedPost.Fields,
+            request.SizeBytes,
+            expiresAt,
+            $"{MediaUrls.Root(options)}/{buildProcessedPrefix(uploadId)}/");
     }
 
     private async Task<ApplicationUser> EnsureActiveUserAsync(Guid userId, CancellationToken cancellationToken)

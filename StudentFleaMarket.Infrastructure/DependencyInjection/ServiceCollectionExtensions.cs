@@ -49,6 +49,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupportRepository, SupportRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
+        services.AddScoped<IUserFollowRepository, UserFollowRepository>();
         services.AddScoped<IRepository<ApplicationUser>, EfRepository<ApplicationUser>>();
         services.AddScoped<IRepository<RefreshToken>, EfRepository<RefreshToken>>();
         services.AddScoped<IRepository<VerificationCode>, EfRepository<VerificationCode>>();
