@@ -129,24 +129,27 @@ jobs:
             --no-confirm-changeset --no-fail-on-empty-changeset \
             --parameter-overrides file://sam-params.yaml
 
-      # Through CloudFront (the API rejects direct API Gateway calls without the origin verify header).
-      # /health does not touch the database, so also call endpoints that query items, categories and the seller.
+      # /health: straight to API Gateway (exempt from origin verify; CloudFront only routes /api/* and /hubs/*).
+      # /health does not touch the database, so also call /api/* endpoints that query items, categories and the
+      # seller, through CloudFront (the API rejects direct /api calls without the origin verify header).
       - name: Smoke test
         run: |
-          cdn=$(aws cloudformation describe-stacks --stack-name "$MEDIA_STACK_NAME" \
-            --query "Stacks[0].Outputs[?OutputKey=='CloudFrontBaseUrl'].OutputValue" --output text)
+          out() { aws cloudformation describe-stacks --stack-name "$1" \
+            --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+          api=$(out "$STACK_NAME" ApiBaseUrl)
+          cdn=$(out "$MEDIA_STACK_NAME" CloudFrontBaseUrl)
           check() {
             for i in 1 2 3 4 5; do
-              if body=$(curl -fsS --max-time 20 "$cdn$1"); then echo "OK $1"; return 0; fi
+              if body=$(curl -fsS --max-time 20 "$1"); then echo "OK $1"; return 0; fi
               echo "attempt $i on $1 failed, retrying..."; sleep 10
             done
-            echo "::error::$cdn$1 did not return 2xx"; return 1
+            echo "::error::$1 did not return 2xx"; return 1
           }
-          check /health
-          check /api/Items/categories
-          check '/api/Items/search?pageSize=1'
+          check "$api/health"
+          check "$cdn/api/Items/categories"
+          check "$cdn/api/Items/search?pageSize=1"
           id=$(printf '%s' "$body" | grep -oE '"id":"[0-9a-f-]{36}"' | head -1 | cut -d'"' -f4 || true)
-          if [ -n "$id" ]; then check "/api/Items/$id"; else echo "No item listed, item detail check skipped"; fi
+          if [ -n "$id" ]; then check "$cdn/api/Items/$id"; else echo "No item listed, item detail check skipped"; fi
 
   # Same image as the API, serving /hubs/chat on ECS Fargate. Skipped while the realtime stack is torn down.
   deploy-realtime:
