@@ -27,19 +27,22 @@ public class SellerService : ISellerService
     private readonly ITrustService _trustService;
     private readonly IReviewRepository _reviewRepo;
     private readonly IEmailSender _emailSender;
+    private readonly IChatRealtimeNotifier _chatNotifier;
 
     public SellerService(
         IUserRepository userRepo,
         IItemRepository itemRepo,
         ITrustService trustService,
         IReviewRepository reviewRepo,
-        IEmailSender emailSender)
+        IEmailSender emailSender,
+        IChatRealtimeNotifier chatNotifier)
     {
         _userRepo = userRepo;
         _itemRepo = itemRepo;
         _trustService = trustService;
         _reviewRepo = reviewRepo;
         _emailSender = emailSender;
+        _chatNotifier = chatNotifier;
     }
 
     // =====================================================================
@@ -97,6 +100,12 @@ public class SellerService : ISellerService
             BuildAdminNotificationBody(user, request.Note),
             ct);
 
+        await BroadcastSellerQueueAsync(
+            "seller_request",
+            "Đơn đăng ký Seller mới",
+            $"{user.FullName} vừa gửi yêu cầu xin cấp quyền bán hàng.",
+            ct);
+
         return MapStatus(user);
     }
 
@@ -116,6 +125,8 @@ public class SellerService : ISellerService
 
         _userRepo.Update(user);
         await _userRepo.SaveChangesAsync(ct);
+
+        await BroadcastSellerQueueAsync("seller_resolved", string.Empty, string.Empty, ct);
 
         return MapStatus(user);
     }
@@ -198,14 +209,15 @@ public class SellerService : ISellerService
 
         var itemCount = await _itemRepo.CountBySellerAsync(target.Id, ct);
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             target.Email,
             target.FullName,
             "Yêu cầu trở thành người bán đã được duyệt",
             $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(target.FullName)}</b>,</p>
                 <p>Yêu cầu trở thành người bán của bạn đã được <b>duyệt</b>.</p>
-                <p>Bạn đã có thể đăng tin bán đồ cũ trên Campus Thrift &amp; Exchange Hub.</p>",
-            ct);
+                <p>Bạn đã có thể đăng tin bán đồ cũ trên Campus Thrift &amp; Exchange Hub.</p>");
+
+        await BroadcastSellerQueueAsync("seller_resolved", string.Empty, string.Empty, ct);
 
         return MapAdminRequest(target, itemCount);
     }
@@ -274,7 +286,7 @@ public class SellerService : ISellerService
             ? $"<p><b>{removedCount}</b> tin đăng của bạn đã được gỡ khỏi sàn khi quyền bán bị thu hồi.</p>"
             : string.Empty;
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             target.Email,
             target.FullName,
             "Yêu cầu trở thành người bán chưa được duyệt",
@@ -282,8 +294,9 @@ public class SellerService : ISellerService
                 <p>Yêu cầu trở thành người bán của bạn chưa được duyệt.</p>
                 {reasonHtml}
                 {removedHtml}
-                <p>Bạn có thể gửi lại yêu cầu bất cứ lúc nào.</p>",
-            ct);
+                <p>Bạn có thể gửi lại yêu cầu bất cứ lúc nào.</p>");
+
+        await BroadcastSellerQueueAsync("seller_resolved", string.Empty, string.Empty, ct);
 
         return MapAdminRequest(target, itemCount);
     }
@@ -336,14 +349,13 @@ public class SellerService : ISellerService
             ? $"<p><b>{removedCount}</b> tin đăng của bạn đã được gỡ khỏi sàn khi quyền bán bị thu hồi.</p>"
             : string.Empty;
 
-        await SendMailSafeAsync(
+        QueueMailSafe(
             target.Email,
             target.FullName,
             "Quyền đăng bán đã bị thu hồi",
             $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(target.FullName)}</b>,</p>
                 <p>Quyền đăng bán của bạn đã bị thu hồi. Bạn vẫn có thể mua, yêu thích và tham gia bình thường.</p>
-                {removedHtml}",
-            ct);
+                {removedHtml}");
 
         return MapAdminRequest(target, itemCount);
     }
@@ -508,23 +520,49 @@ public class SellerService : ISellerService
 
         foreach (var member in staff)
         {
-            await SendMailSafeAsync(member.Email, member.FullName, subject, body, ct);
+            QueueMailSafe(member.Email, member.FullName, subject, body);
         }
     }
 
-    /// <summary>
-    /// Gửi mail nhưng nuốt lỗi — lỗi SMTP không được làm sập request.
-    /// </summary>
-    private async Task SendMailSafeAsync(
-        string to,
-        string fullName,
-        string subject,
-        string body,
+    private async Task BroadcastSellerQueueAsync(
+        string kind,
+        string title,
+        string message,
         CancellationToken ct)
     {
         try
         {
-            await _emailSender.SendAsync(to, subject, body, true, ct);
+            var pendingItems = await _itemRepo.CountByStatusAsync((int)ItemStatus.PendingApproval, ct);
+            var (_, pendingSellers) = await _userRepo.ListSellerRequestsAsync((int)SellerStatus.Pending, 1, 1, ct);
+
+            await _chatNotifier.BroadcastStaffAlertAsync(
+                new StaffQueueAlertEvent(
+                    Kind: kind,
+                    Title: title,
+                    Message: message,
+                    PendingItemsCount: pendingItems,
+                    PendingSellersCount: pendingSellers,
+                    TimestampUtc: DateTime.UtcNow),
+                ct);
+        }
+        catch (Exception)
+        {
+            // Không để lỗi đẩy SignalR làm hỏng luồng đăng ký / duyệt Seller.
+        }
+    }
+
+    /// <summary>
+    /// Đưa email vào hàng đợi chạy nền và bỏ qua lỗi — không chặn HTTP request khi SMTP chậm.
+    /// </summary>
+    private void QueueMailSafe(
+        string to,
+        string fullName,
+        string subject,
+        string body)
+    {
+        try
+        {
+            _emailSender.Enqueue(to, subject, body, true);
         }
         catch (Exception)
         {
