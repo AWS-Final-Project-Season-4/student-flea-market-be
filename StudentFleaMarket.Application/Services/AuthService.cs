@@ -580,6 +580,8 @@ public class AuthService : IAuthService
         Username = user.Username,
         PhoneNumber = user.PhoneNumber,
         AvatarUrl = user.AvatarUrl,
+        CoverUrl = user.CoverUrl,
+        Bio = user.Bio,
         SchoolName = user.SchoolName,
         StudentCode = user.StudentCode,
         CommonArea = user.CommonArea,

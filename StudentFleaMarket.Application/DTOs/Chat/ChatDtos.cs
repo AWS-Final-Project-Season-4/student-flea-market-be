@@ -136,9 +136,11 @@ public class MessageDto
     /// <summary>Bên nhận đã đọc tin này chưa.</summary>
     public bool IsRead { get; init; }
 
-    /// <summary>Side-metadata cho tin nhắn hệ thống (0 = Text, 1 = SystemOrder).</summary>
+    /// <summary>Side-metadata cho tin nhắn hệ thống (0 = Text, 1 = SystemOrder, 2 = ItemContext).</summary>
     public int MessageType { get; init; }
     public Guid? RelatedTransactionId { get; init; }
+    public Guid? RelatedItemId { get; init; }
+    public ChatItemDto? RelatedItem { get; init; }
 
     /// <summary>Thời điểm gửi tin.</summary>
     public DateTime SentAt { get; init; }

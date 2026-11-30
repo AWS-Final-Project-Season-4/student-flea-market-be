@@ -42,9 +42,17 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("BannedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Bio")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("CommonArea")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CoverUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -223,6 +231,12 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("LastMessageAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("PairUser1Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PairUser2Id")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("SellerId")
                         .HasColumnType("uuid");
 
@@ -233,9 +247,11 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ItemId");
+
                     b.HasIndex("BuyerId", "LastMessageAt");
 
-                    b.HasIndex("ItemId", "BuyerId")
+                    b.HasIndex("PairUser1Id", "PairUser2Id")
                         .IsUnique();
 
                     b.HasIndex("SellerId", "LastMessageAt");
@@ -518,6 +534,9 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("RelatedItemId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("RelatedTransactionId")
                         .HasColumnType("uuid");
 
@@ -533,6 +552,8 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("PinnedById");
+
+                    b.HasIndex("RelatedItemId");
 
                     b.HasIndex("RelatedTransactionId");
 
@@ -1124,6 +1145,31 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.ToTable("TransactionConfirmations");
                 });
 
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.UserFollow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FollowerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FollowingId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FollowingId");
+
+                    b.HasIndex("FollowerId", "FollowingId")
+                        .IsUnique();
+
+                    b.ToTable("UserFollows");
+                });
+
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.VerificationCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1325,6 +1371,11 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PinnedById")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("StudentFleaMarket.Domain.Entities.Item", "RelatedItem")
+                        .WithMany()
+                        .HasForeignKey("RelatedItemId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("StudentFleaMarket.Domain.Entities.Transaction", "RelatedTransaction")
                         .WithMany()
                         .HasForeignKey("RelatedTransactionId")
@@ -1344,6 +1395,8 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Navigation("Conversation");
 
                     b.Navigation("PinnedBy");
+
+                    b.Navigation("RelatedItem");
 
                     b.Navigation("RelatedTransaction");
 
@@ -1588,6 +1641,25 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("StudentFleaMarket.Domain.Entities.UserFollow", b =>
+                {
+                    b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "Follower")
+                        .WithMany("Following")
+                        .HasForeignKey("FollowerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "Following")
+                        .WithMany("Followers")
+                        .HasForeignKey("FollowingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Follower");
+
+                    b.Navigation("Following");
+                });
+
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.VerificationCode", b =>
                 {
                     b.HasOne("StudentFleaMarket.Domain.Entities.ApplicationUser", "User")
@@ -1601,6 +1673,10 @@ namespace StudentFleaMarket.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("StudentFleaMarket.Domain.Entities.ApplicationUser", b =>
                 {
                     b.Navigation("Favorites");
+
+                    b.Navigation("Followers");
+
+                    b.Navigation("Following");
 
                     b.Navigation("Items");
 

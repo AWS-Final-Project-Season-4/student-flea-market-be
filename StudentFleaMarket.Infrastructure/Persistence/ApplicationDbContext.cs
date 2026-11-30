@@ -30,6 +30,7 @@ public class AppDbContext: DbContext
     public DbSet<ServiceAccount> ServiceAccounts => Set<ServiceAccount>();
     public DbSet<SupportThread> SupportThreads => Set<SupportThread>();
     public DbSet<SupportMessage> SupportMessages => Set<SupportMessage>();
+    public DbSet<UserFollow> UserFollows => Set<UserFollow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -50,6 +51,8 @@ public class AppDbContext: DbContext
             entity.Property(u => u.PasswordHash).IsRequired().HasMaxLength(512);
             entity.Property(u => u.PhoneNumber).HasMaxLength(20);
             entity.Property(u => u.AvatarUrl).HasMaxLength(500);
+            entity.Property(u => u.CoverUrl).HasMaxLength(500);
+            entity.Property(u => u.Bio).HasMaxLength(500);
             entity.Property(u => u.SchoolName).HasMaxLength(200);
             entity.Property(u => u.StudentCode).HasMaxLength(50);
             entity.Property(u => u.CommonArea).HasMaxLength(200);
@@ -345,11 +348,10 @@ public class AppDbContext: DbContext
             entity.Property(c => c.BuyerUnreadCount).HasDefaultValue(0);
             entity.Property(c => c.SellerUnreadCount).HasDefaultValue(0);
 
-            // 1 món đồ + 1 người mua = DUY NHẤT 1 hội thoại.
-            // Bấm "Chat" nhiều lần không được tạo ra nhiều hội thoại (lịch sử
-            // bị vỡ + badge đếm sai). Đây cũng là điều kiện để logic
-            // "get-or-create" xác định được hội thoại của user.
-            entity.HasIndex(c => new { c.ItemId, c.BuyerId }).IsUnique();
+            // 1 cặp người dùng = DUY NHẤT 1 hội thoại chung (gom mọi sản phẩm / đơn hàng
+            // giữa 2 người vào cùng một khung chat, kèm thẻ ngữ cảnh sản phẩm).
+            entity.HasIndex(c => new { c.PairUser1Id, c.PairUser2Id }).IsUnique();
+            entity.HasIndex(c => c.ItemId);
 
             // Sắp xếp danh sách hội thoại theo tin mới nhất.
             entity.HasIndex(c => new { c.BuyerId, c.LastMessageAt });
@@ -400,6 +402,10 @@ public class AppDbContext: DbContext
             entity.HasOne(m => m.RelatedTransaction)
                   .WithMany()
                   .HasForeignKey(m => m.RelatedTransactionId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(m => m.RelatedItem)
+                  .WithMany()
+                  .HasForeignKey(m => m.RelatedItemId)
                   .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -562,6 +568,23 @@ public class AppDbContext: DbContext
                   .WithMany()
                   .HasForeignKey(m => m.SenderId)
                   .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // UserFollow (theo dõi người bán / sinh viên)
+        modelBuilder.Entity<UserFollow>(entity =>
+        {
+            entity.HasKey(f => f.Id);
+            entity.HasIndex(f => new { f.FollowerId, f.FollowingId }).IsUnique();
+            entity.HasIndex(f => f.FollowingId);
+
+            entity.HasOne(f => f.Follower)
+                  .WithMany(u => u.Following)
+                  .HasForeignKey(f => f.FollowerId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(f => f.Following)
+                  .WithMany(u => u.Followers)
+                  .HasForeignKey(f => f.FollowingId)
+                  .OnDelete(DeleteBehavior.Cascade);
         });
 
     }

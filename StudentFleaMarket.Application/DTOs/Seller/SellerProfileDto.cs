@@ -19,10 +19,20 @@ public class SellerProfileDto
 {
     public Guid Id { get; init; }
     public string FullName { get; init; } = null!;
+    public string? Username { get; init; }
     public string? AvatarUrl { get; init; }
+    public string? CoverUrl { get; init; }
+    public string? Bio { get; init; }
     public string? SchoolName { get; init; }
     public string? StudentCode { get; init; }
     public string? CommonArea { get; init; }
+    public string? Dormitory { get; init; }
+    public bool IsEmailVerified { get; init; }
+    public int SellerStatus { get; init; }
+    public bool CanSell { get; init; }
+    public int FollowersCount { get; init; }
+    public int FollowingCount { get; init; }
+    public bool IsFollowedByViewer { get; init; }
 
     public DateTime MemberSince { get; init; }
 
@@ -46,4 +56,26 @@ public class SellerProfileDto
     /// Người xem hiện tại đã đánh giá người bán này chưa (tiện cho UI).
     /// </summary>
     public bool HasViewerReviewed { get; init; }
+}
+
+public class FollowUserDto
+{
+    public Guid Id { get; init; }
+    public string FullName { get; init; } = null!;
+    public string? Username { get; init; }
+    public string? AvatarUrl { get; init; }
+    public string? SchoolName { get; init; }
+    public bool IsEmailVerified { get; init; }
+    public bool CanSell { get; init; }
+    public int TrustPoints { get; init; }
+    public string RankName { get; init; } = "Người bán mới";
+    public bool HasVerifiedBadge { get; init; }
+    public bool IsFollowedByViewer { get; init; }
+}
+
+public class FollowToggleResultDto
+{
+    public Guid TargetUserId { get; init; }
+    public bool IsFollowing { get; init; }
+    public int FollowersCount { get; init; }
 }

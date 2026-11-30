@@ -86,6 +86,30 @@ public class ProfileController : ControllerBase
         return Ok(profile);
     }
 
+    /// <summary>Xin presigned POST để upload ảnh bìa trang cá nhân lên S3 (giữ tỷ lệ ngang).</summary>
+    [HttpPost("cover/presign")]
+    public async Task<IActionResult> PresignCover([FromBody] PresignAvatarRequest request, CancellationToken ct)
+    {
+        var result = await _avatarUploadService.CreateCoverPresignedUploadAsync(GetUserId(), request, ct);
+        return Ok(result);
+    }
+
+    /// <summary>Xác nhận ảnh bìa đã upload xong và lưu URL vào hồ sơ.</summary>
+    [HttpPost("cover/confirm")]
+    public async Task<IActionResult> ConfirmCover([FromBody] ConfirmAvatarRequest request, CancellationToken ct)
+    {
+        var profile = await _avatarUploadService.ConfirmCoverUploadAsync(GetUserId(), request, ct);
+        return Ok(profile);
+    }
+
+    /// <summary>Gỡ ảnh bìa trang cá nhân.</summary>
+    [HttpDelete("cover")]
+    public async Task<IActionResult> RemoveCover(CancellationToken ct)
+    {
+        var profile = await _avatarUploadService.RemoveCoverAsync(GetUserId(), ct);
+        return Ok(profile);
+    }
+
     private Guid GetUserId()
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)

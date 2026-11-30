@@ -30,6 +30,19 @@ public class Conversation
     public Guid SellerId { get; set; }
 
     /// <summary>
+    /// Khóa cặp người dùng chuẩn hóa theo thứ tự chuỗi UUID (User1 &lt;= User2)
+    /// để mỗi cặp người dùng chỉ có DUY NHẤT 1 hội thoại chung, thay vì đẻ nhiều
+    /// hội thoại trùng tên theo từng sản phẩm.
+    /// </summary>
+    public Guid PairUser1Id { get; set; }
+    public Guid PairUser2Id { get; set; }
+
+    public static (Guid User1, Guid User2) CanonicalPair(Guid userA, Guid userB) =>
+        string.CompareOrdinal(userA.ToString("D"), userB.ToString("D")) <= 0
+            ? (userA, userB)
+            : (userB, userA);
+
+    /// <summary>
     /// Nội dung xem trước của tin nhắn mới nhất (bị cắt ngắn ~120 ký tự).
     /// Dùng cho danh sách hội thoại mà không cần join bảng Messages.
     /// </summary>

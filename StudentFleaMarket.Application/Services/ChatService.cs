@@ -51,7 +51,7 @@ public class ChatService : IChatService
     }
 
     // =====================================================================
-    // GET-OR-CREATE
+    // GET-OR-CREATE (1 cặp người dùng = 1 hội thoại chung + thẻ sản phẩm)
     // =====================================================================
     public async Task<ConversationDto> GetOrCreateConversationAsync(
         Guid userId,
@@ -60,44 +60,116 @@ public class ChatService : IChatService
     {
         await EnsureUserActiveAsync(userId, ct);
 
-        // ----- Đã có hội thoại chưa? -----
-        // Kiểm tra TRƯỚC khi check trạng thái món đồ: nếu hội thoại đã tồn
-        // tại từ trước khi món đồ bị gỡ / bán thì người dùng vẫn mở được và
-        // vẫn nhắn tin được (giữ lịch sử chat).
-        var existing = await _chatRepo.GetByItemAndBuyerAsync(request.ItemId, userId, ct);
-        if (existing is not null)
-            return await BuildDtoAsync(existing.Id, userId, ct);
+        var item = await _itemRepo.GetDetailAsync(request.ItemId, ct);
+        if (item is null)
+        {
+            var legacyConv = await _chatRepo.GetByItemAndBuyerAsync(request.ItemId, userId, ct);
+            if (legacyConv is not null)
+                return await BuildDtoAsync(legacyConv.Id, userId, ct);
 
-        // ----- Món đồ -----
-        var item = await _itemRepo.GetDetailAsync(request.ItemId, ct)
-            ?? throw new NotFoundException("Không tìm thấy tin đăng.", "ITEM_NOT_FOUND");
+            throw new NotFoundException("Không tìm thấy tin đăng.", "ITEM_NOT_FOUND");
+        }
 
         if (item.SellerId == userId)
             throw new ValidationException(
                 "Bạn không thể tự nhắn tin với chính mình.",
                 "CANNOT_CHAT_WITH_SELF");
 
+        var (pair1, pair2) = Conversation.CanonicalPair(userId, item.SellerId);
+        var existing = await _chatRepo.GetByPairAsync(pair1, pair2, ct);
+        var now = DateTime.UtcNow;
+
+        if (existing is not null)
+        {
+            var latest = await _chatRepo.GetLatestMessageAsync(existing.Id, ct);
+            var itemChanged = existing.ItemId != item.Id;
+
+            if (itemChanged)
+            {
+                var trackedConv = await _chatRepo.GetByIdAsync(existing.Id, ct);
+                if (trackedConv is not null)
+                {
+                    trackedConv.ItemId = item.Id;
+                    await _chatRepo.SaveChangesAsync(ct);
+                }
+            }
+
+            if (latest is null)
+            {
+                await AddProductContextMessageAsync(existing.Id, userId, item.Id, item.Title, now, ct);
+            }
+            else if (itemChanged)
+            {
+                if (latest.MessageType == 2)
+                {
+                    // Người dùng đang xem chuyển sang món khác trước khi nhắn tin -> cập nhật thẻ hiện tại để không spam.
+                    var trackedLatest = await _messageRepo.GetByIdAsync(latest.Id, ct);
+                    if (trackedLatest is not null)
+                    {
+                        trackedLatest.RelatedItemId = item.Id;
+                        trackedLatest.Content = item.Title;
+                        trackedLatest.SentAt = now;
+                        await _messageRepo.SaveChangesAsync(ct);
+                    }
+                }
+                else
+                {
+                    await AddProductContextMessageAsync(existing.Id, userId, item.Id, item.Title, now, ct);
+                }
+            }
+
+            return await BuildDtoAsync(existing.Id, userId, ct);
+        }
+
         if (item.Status != (int)ItemStatus.Available)
             throw new ValidationException(
                 "Món đồ này không còn đang bán nên không thể mở cuộc trò chuyện mới.",
                 "ITEM_NOT_AVAILABLE");
 
-        // ----- Tạo hội thoại mới -----
+        // ----- Tạo hội thoại chung cho cặp người dùng -----
         var conversation = new Conversation
         {
             Id = Guid.NewGuid(),
             ItemId = item.Id,
             BuyerId = userId,
             SellerId = item.SellerId,
+            PairUser1Id = pair1,
+            PairUser2Id = pair2,
             BuyerUnreadCount = 0,
             SellerUnreadCount = 0,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = now
         };
 
         await _chatRepo.AddAsync(conversation, ct);
         await _chatRepo.SaveChangesAsync(ct);
 
+        await AddProductContextMessageAsync(conversation.Id, userId, item.Id, item.Title, now, ct);
+
         return await BuildDtoAsync(conversation.Id, userId, ct);
+    }
+
+    private async Task AddProductContextMessageAsync(
+        Guid conversationId,
+        Guid actorUserId,
+        Guid itemId,
+        string itemTitle,
+        DateTime sentAt,
+        CancellationToken ct)
+    {
+        var contextMessage = new Message
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = conversationId,
+            SenderId = actorUserId,
+            Content = itemTitle,
+            IsRead = true,
+            IsDeleted = false,
+            MessageType = 2,
+            RelatedItemId = itemId,
+            SentAt = sentAt
+        };
+        await _messageRepo.AddAsync(contextMessage, ct);
+        await _messageRepo.SaveChangesAsync(ct);
     }
 
     // =====================================================================
@@ -439,7 +511,8 @@ public class ChatService : IChatService
         if (item is null || item.SellerId == buyerId)
             return null;
 
-        var existing = await _chatRepo.GetByItemAndBuyerAsync(itemId, buyerId, ct);
+        var (pair1, pair2) = Conversation.CanonicalPair(buyerId, item.SellerId);
+        var existing = await _chatRepo.GetByPairAsync(pair1, pair2, ct);
         Guid conversationId;
 
         if (existing is not null)
@@ -454,6 +527,8 @@ public class ChatService : IChatService
                 ItemId = item.Id,
                 BuyerId = buyerId,
                 SellerId = item.SellerId,
+                PairUser1Id = pair1,
+                PairUser2Id = pair2,
                 BuyerUnreadCount = 0,
                 SellerUnreadCount = 0,
                 CreatedAt = DateTime.UtcNow
@@ -475,6 +550,7 @@ public class ChatService : IChatService
             IsDeleted = false,
             MessageType = 1,
             RelatedTransactionId = transactionId,
+            RelatedItemId = item.Id,
             SentAt = now
         };
 
@@ -485,6 +561,7 @@ public class ChatService : IChatService
         var trackedConv = await _chatRepo.GetByIdAsync(conversationId, ct);
         if (trackedConv is not null)
         {
+            trackedConv.ItemId = item.Id;
             trackedConv.LastMessage = preview;
             trackedConv.LastMessageAt = now;
             await _chatRepo.SaveChangesAsync(ct);
@@ -566,7 +643,9 @@ public class ChatService : IChatService
 
         trackedConv.LastMessage = latest.IsDeleted
             ? "Tin nhắn đã được thu hồi"
-            : BuildPreview(latest.Content);
+            : latest.MessageType == 2
+                ? $"Sản phẩm: {latest.RelatedItem?.Title ?? latest.Content}"
+                : BuildPreview(latest.Content);
         trackedConv.LastMessageAt = latest.SentAt;
         await _chatRepo.SaveChangesAsync(ct);
     }
@@ -583,6 +662,8 @@ public class ChatService : IChatService
         IsRead = message.IsRead,
         MessageType = message.MessageType,
         RelatedTransactionId = message.RelatedTransactionId,
+        RelatedItemId = message.RelatedItemId,
+        RelatedItem = message.RelatedItem is null ? null : BuildChatItemDto(message.RelatedItem, message.RelatedItem.Id),
         SentAt = message.SentAt,
         ReadAt = message.ReadAt,
         EditedAt = message.EditedAt,
@@ -633,17 +714,7 @@ public class ChatService : IChatService
             SellerId = c.SellerId,
             BuyerId = c.BuyerId,
             ViewerIsBuyer = viewerIsBuyer,
-            Item = new ChatItemDto
-            {
-                Id = item?.Id ?? c.ItemId,
-                Title = item?.Title ?? "",
-                ItemCode = item?.ItemCode ?? "",
-                Slug = item?.Slug ?? "",
-                Price = item?.Price ?? 0,
-                PrimaryImageUrl = GetPrimaryImageUrl(item),
-                Status = itemStatus,
-                StatusName = ChatLabels.ItemStatusName(itemStatus)
-            },
+            Item = BuildChatItemDto(item, c.ItemId),
             OtherParty = new ChatPartyDto
             {
                 Id = other?.Id ?? Guid.Empty,
@@ -656,6 +727,22 @@ public class ChatService : IChatService
             UnreadCount = viewerIsBuyer ? c.BuyerUnreadCount : c.SellerUnreadCount,
             IsItemUnavailable = isItemUnavailable,
             CreatedAt = c.CreatedAt
+        };
+    }
+
+    private static ChatItemDto BuildChatItemDto(Item? item, Guid fallbackItemId)
+    {
+        var itemStatus = item?.Status ?? (int)ItemStatus.Available;
+        return new ChatItemDto
+        {
+            Id = item?.Id ?? fallbackItemId,
+            Title = item?.Title ?? "",
+            ItemCode = item?.ItemCode ?? "",
+            Slug = item?.Slug ?? "",
+            Price = item?.Price ?? 0,
+            PrimaryImageUrl = GetPrimaryImageUrl(item),
+            Status = itemStatus,
+            StatusName = ChatLabels.ItemStatusName(itemStatus)
         };
     }
 

@@ -76,6 +76,8 @@ public class TrustService : ITrustService
         int confirmedReports)
     {
         var level = TrustPolicy.DetermineLevel(sales + purchases, confirmedReports, average);
+        var (trustPoints, rankName, nextRankName, nextRankThreshold, pointsToNextRank, hasVerifiedBadge) =
+            TrustPolicy.EvaluateRank(sales, average, ratingCount, confirmedReports);
 
         return new TrustMetricsDto
         {
@@ -89,7 +91,13 @@ public class TrustService : ITrustService
             RatingAverage = average,
             RatingCount = ratingCount,
             TotalReviewCount = totalReviews,
-            ConfirmedReportCount = confirmedReports
+            ConfirmedReportCount = confirmedReports,
+            TrustPoints = trustPoints,
+            RankName = rankName,
+            NextRankName = nextRankName,
+            NextRankThreshold = nextRankThreshold,
+            PointsToNextRank = pointsToNextRank,
+            HasVerifiedBadge = hasVerifiedBadge
         };
     }
 }

@@ -23,6 +23,16 @@ public class ApplicationUser
     public string? AvatarUrl { get; set; }
 
     /// <summary>
+    /// URL ảnh bìa (cover) của trang cá nhân / gian hàng.
+    /// </summary>
+    public string? CoverUrl { get; set; }
+
+    /// <summary>
+    /// Giới thiệu ngắn hiển thị trên trang cá nhân.
+    /// </summary>
+    public string? Bio { get; set; }
+
+    /// <summary>
     /// Tên trường học / trường trung cấp.
     /// </summary>
     public string? SchoolName { get; set; }
@@ -169,6 +179,10 @@ public class ApplicationUser
 
     // Xác nhận bàn giao (đơn đổi đồ).
     public ICollection<TransactionConfirmation> TransactionConfirmations { get; set; } = new List<TransactionConfirmation>();
+
+    // Quan hệ theo dõi (Followers / Following).
+    public ICollection<UserFollow> Followers { get; set; } = new List<UserFollow>();
+    public ICollection<UserFollow> Following { get; set; } = new List<UserFollow>();
 
     /// <summary>
     /// Admin đã cấp quyền bán cho tài khoản này (nếu có).
