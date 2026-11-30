@@ -154,6 +154,7 @@ public class ReportRepository : EfRepository<Report>, IReportRepository
     public Task<Report?> GetDetailAsync(Guid id, CancellationToken ct = default)
         => DbSet
             .AsNoTracking()
+            .IgnoreQueryFilters()
             .Include(r => r.Reporter)
             .Include(r => r.ReportedUser)
             .Include(r => r.Item)
@@ -170,6 +171,7 @@ public class ReportRepository : EfRepository<Report>, IReportRepository
         CancellationToken ct = default)
     {
         var q = DbSet.AsNoTracking()
+            .IgnoreQueryFilters()
             .Include(r => r.Reporter)
             .Include(r => r.ReportedUser)
             .Include(r => r.Item)
@@ -212,6 +214,7 @@ public class ReportRepository : EfRepository<Report>, IReportRepository
         CancellationToken ct = default)
     {
         var q = DbSet.AsNoTracking()
+            .IgnoreQueryFilters()
             .Include(r => r.ReportedUser)
             .Include(r => r.Item)
             .Where(r => r.ReporterId == reporterId);

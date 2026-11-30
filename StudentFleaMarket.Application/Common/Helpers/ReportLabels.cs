@@ -22,6 +22,8 @@ public static class ReportLabels
         (int)ReportReason.Fraud => "Lừa đảo, giả mạo",
         (int)ReportReason.FakeListing => "Tin đăng sai sự thật",
         (int)ReportReason.Other => "Vi phạm khác",
+        (int)ReportReason.FakeImages => "Lấy ảnh mạng / Không phải ảnh thật",
+        (int)ReportReason.ImproperApproval => "Duyệt ẩu / Sản phẩm sai quy định sàn",
         _ => "Không xác định"
     };
 

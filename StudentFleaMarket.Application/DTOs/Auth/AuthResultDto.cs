@@ -81,6 +81,8 @@ public class UserDto
     public int FollowersCount { get; set; }
     public int FollowingCount { get; set; }
     public TrustMetricsDto? Trust { get; set; }
+    public int FalseReportCount { get; set; }
+    public DateTime? LastFalseReportWarnedAt { get; set; }
 }
 
 public class AuthResultDto

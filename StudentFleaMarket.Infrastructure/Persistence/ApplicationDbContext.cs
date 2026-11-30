@@ -60,6 +60,7 @@ public class AppDbContext: DbContext
             entity.Property(u => u.Role).HasDefaultValue((int)UserRole.User);
             entity.Property(u => u.Status).HasDefaultValue((int)UserStatus.Active);
             entity.Property(u => u.IsEmailVerified).HasDefaultValue(false);
+            entity.Property(u => u.FalseReportCount).HasDefaultValue(0);
 
             // ----- Seller (năng lực bán hàng do Admin cấp quyền) -----
             entity.Property(u => u.SellerStatus).HasDefaultValue((int)SellerStatus.None);
@@ -467,6 +468,7 @@ public class AppDbContext: DbContext
             entity.Property(rep => rep.Description).IsRequired().HasMaxLength(1000);
             entity.Property(rep => rep.MessageEvidence).HasMaxLength(1000);
             entity.Property(rep => rep.AdminNote).HasMaxLength(1000);
+            entity.Property(rep => rep.IsFalseReport).HasDefaultValue(false);
             entity.HasIndex(rep => rep.Status);
             entity.HasIndex(rep => rep.CreatedAt);
             // Unique để chống spam report trùng. Với Postgres, NULL được coi là

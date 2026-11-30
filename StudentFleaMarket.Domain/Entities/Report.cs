@@ -63,6 +63,9 @@ public class Report
     /// <summary>ReportStatus: 1 = Pending, 2 = Reviewing, 3 = Resolved, 4 = Rejected.</summary>
     public int Status { get; set; }
 
+    /// <summary>Đánh dấu report này là báo cáo sai sự thật và đã ghi nhận cảnh báo/phạt cho người gửi.</summary>
+    public bool IsFalseReport { get; set; } = false;
+
     /// <summary>Ghi chú của nhân viên khi xử lý.</summary>
     public string? AdminNote { get; set; }
 

@@ -101,6 +101,12 @@ public class MyReportDto
     /// <summary>Ghi chú phản hồi từ nhân viên (nếu đã xử lý).</summary>
     public string? AdminNote { get; init; }
 
+    /// <summary>Báo cáo này bị xác định là sai sự thật (gửi cảnh báo / cộng gậy phạt).</summary>
+    public bool IsFalseReport { get; init; }
+
+    /// <summary>Id & mã món đồ bị báo cáo (nếu có).</summary>
+    public Guid? ItemId { get; init; }
+    public string? ItemCode { get; init; }
     /// <summary>Tên món đồ bị báo cáo (nếu có).</summary>
     public string? ItemTitle { get; init; }
 

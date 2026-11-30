@@ -38,12 +38,16 @@ namespace StudentFleaMarket.Application.Services;
 public class ModerationService : IModerationService
 {
     private const string ActionReject = "reject";
+    private const string ActionRejectFalse = "reject_false";
     private const string ActionHideItem = "hide_item";
     private const string ActionBanUser = "ban_user";
     private const string ActionRevokeSeller = "revoke_seller";
     private const string ActionVoidReview = "void_review";
     private const string ActionCompleteRefund = "complete_refund";
     private const string ActionNone = "none";
+
+    /// <summary>Số lần báo cáo sai sự thật dẫn đến khóa tài khoản vĩnh viễn.</summary>
+    public const int FalseReportAutoBanThreshold = 3;
 
     private readonly IReportRepository _reportRepo;
     private readonly IReviewRepository _reviewRepo;
@@ -53,6 +57,7 @@ public class ModerationService : IModerationService
     private readonly IPaymentRepository _paymentRepo;
     private readonly ICategoryRepository _categoryRepo;
     private readonly IAdminUserService _adminUserService;
+    private readonly IEmailSender _emailSender;
 
     public ModerationService(
         IReportRepository reportRepo,
@@ -62,7 +67,8 @@ public class ModerationService : IModerationService
         ITransactionRepository txRepo,
         IPaymentRepository paymentRepo,
         ICategoryRepository categoryRepo,
-        IAdminUserService adminUserService)
+        IAdminUserService adminUserService,
+        IEmailSender emailSender)
     {
         _reportRepo = reportRepo;
         _reviewRepo = reviewRepo;
@@ -72,6 +78,7 @@ public class ModerationService : IModerationService
         _paymentRepo = paymentRepo;
         _categoryRepo = categoryRepo;
         _adminUserService = adminUserService;
+        _emailSender = emailSender;
     }
 
     // =====================================================================
@@ -171,7 +178,8 @@ public class ModerationService : IModerationService
         // "reject" và các hành động khác là MUTUALLY EXCLUSIVE.
         // Bác report = không có vi phạm; thực hiện hành động = có vi phạm.
         // Trộn 2 thứ lại là mâu thuẫn -> không cho phép.
-        if (actions.Contains(ActionReject) && actions.Count > 1)
+        var isDismiss = actions.Contains(ActionReject) || actions.Contains(ActionRejectFalse);
+        if (isDismiss && actions.Count > 1)
             throw new ValidationException(
                 "Không thể vừa bác báo cáo vừa thực hiện hành động xử lý.",
                 "CONFLICTING_ACTIONS");
@@ -180,9 +188,19 @@ public class ModerationService : IModerationService
         var summary = new List<string>();
 
         // ---------------------------------------------------------------
-        // TRƯỜNG HỢP 1: BÁC REPORT — không có vi phạm.
+        // TRƯỜNG HỢP 1A: BÁC REPORT SAI SỰ THẬT — gửi cảnh báo, đủ 3 lần khóa vĩnh viễn.
         // ---------------------------------------------------------------
-        if (actions.Contains(ActionReject))
+        if (actions.Contains(ActionRejectFalse))
+        {
+            report.Status = (int)ReportStatus.Rejected;
+            report.IsFalseReport = true;
+            var falseSummary = await HandleFalseReportStrikeAsync(report, actor, note, ct);
+            summary.Add(falseSummary);
+        }
+        // ---------------------------------------------------------------
+        // TRƯỜNG HỢP 1B: BÁC REPORT THÔNG THƯỜNG — không phạt.
+        // ---------------------------------------------------------------
+        else if (actions.Contains(ActionReject))
         {
             report.Status = (int)ReportStatus.Rejected;
             summary.Add("Đã bác báo cáo (không có vi phạm)");
@@ -435,6 +453,66 @@ public class ModerationService : IModerationService
     // HELPERS — CHUNG
     // =====================================================================
 
+    private async Task<string> HandleFalseReportStrikeAsync(
+        Report report,
+        ApplicationUser actor,
+        string? note,
+        CancellationToken ct)
+    {
+        var reporter = await _userRepo.GetByIdAsync(report.ReporterId, ct);
+        if (reporter is null)
+            return "Đã bác báo cáo sai sự thật.";
+
+        reporter.FalseReportCount += 1;
+        reporter.LastFalseReportWarnedAt = DateTime.UtcNow;
+        reporter.UpdatedAt = DateTime.UtcNow;
+        _userRepo.Update(reporter);
+        await _userRepo.SaveChangesAsync(ct);
+
+        var count = reporter.FalseReportCount;
+        if (count >= FalseReportAutoBanThreshold)
+        {
+            try
+            {
+                var banReason = $"Khóa tài khoản vĩnh viễn do báo cáo sai sự thật tái phạm {count} lần.";
+                await _adminUserService.BanUserAsync(actor.Id, reporter.Id, banReason, ct);
+                return $"Báo cáo sai sự thật (vi phạm lần {count}/{FalseReportAutoBanThreshold}) — Đã TỰ ĐỘNG KHÓA TÀI KHOẢN VĨNH VIỄN";
+            }
+            catch (Exception ex) when (ex is ForbiddenException or ConflictException)
+            {
+                return $"Báo cáo sai sự thật (vi phạm lần {count}/{FalseReportAutoBanThreshold})";
+            }
+        }
+
+        QueueFalseReportWarningEmail(reporter, count, note);
+        return $"Báo cáo sai sự thật — Đã gửi cảnh báo lần {count}/{FalseReportAutoBanThreshold} (đủ {FalseReportAutoBanThreshold} lần sẽ khóa tài khoản vĩnh viễn)";
+    }
+
+    private void QueueFalseReportWarningEmail(ApplicationUser reporter, int strikeCount, string? note)
+    {
+        try
+        {
+            var noteHtml = string.IsNullOrWhiteSpace(note)
+                ? string.Empty
+                : $"<p><b>Lý do từ kiểm duyệt viên:</b> {System.Net.WebUtility.HtmlEncode(note)}</p>";
+            var remaining = Math.Max(0, FalseReportAutoBanThreshold - strikeCount);
+
+            _emailSender.Enqueue(
+                reporter.Email,
+                $"[SFM] Cảnh báo báo cáo sai sự thật (Lần {strikeCount}/{FalseReportAutoBanThreshold})",
+                $@"<p>Chào <b>{System.Net.WebUtility.HtmlEncode(reporter.FullName)}</b>,</p>
+                   <p>Báo cáo bạn gửi vừa được kiểm tra và xác định là <b>không đúng sự thật</b>.</p>
+                   {noteHtml}
+                   <p>Hệ thống đã ghi nhận <b>cảnh báo lần {strikeCount}/{FalseReportAutoBanThreshold}</b> trên tài khoản của bạn.</p>
+                   <p>Lưu ý: Nếu tiếp tục gửi báo cáo sai thêm <b>{remaining}</b> lần nữa (đủ {FalseReportAutoBanThreshold} lần), tài khoản của bạn sẽ bị <b>khóa vĩnh viễn tự động</b>.</p>",
+                true);
+        }
+        catch (Exception)
+        {
+            // Lỗi mail queue không được làm hỏng thao tác kiểm duyệt.
+        }
+    }
+
     private async Task<ApplicationUser> GetStaffOrThrowAsync(Guid staffUserId, CancellationToken ct)
     {
         var user = await _userRepo.GetByIdAsync(staffUserId, ct)
@@ -479,6 +557,8 @@ public class ModerationService : IModerationService
             Description = report.Description,
             ReporterId = report.ReporterId,
             ReporterName = report.Reporter?.FullName ?? "",
+            ReporterFalseReportCount = report.Reporter?.FalseReportCount ?? 0,
+            IsFalseReport = report.IsFalseReport,
             ReportedUserId = report.ReportedUserId,
             ReportedUserName = report.ReportedUser?.FullName,
             ItemId = report.ItemId,

@@ -150,6 +150,12 @@ public class ApplicationUser
 
     public bool IsEmailVerified { get; set; } = false;
 
+    /// <summary>Số lần tài khoản này gửi báo cáo sai sự thật bị xác nhận (tái phạm 3 lần tự động khóa vĩnh viễn).</summary>
+    public int FalseReportCount { get; set; } = 0;
+
+    /// <summary>Thời điểm nhận cảnh báo báo cáo sai sự thật gần nhất.</summary>
+    public DateTime? LastFalseReportWarnedAt { get; set; }
+
     /// <summary>
     /// Subject ID (sub) từ Google OpenID Connect khi tài khoản liên kết / đăng nhập bằng Google.
     /// </summary>

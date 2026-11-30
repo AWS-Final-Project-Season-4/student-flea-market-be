@@ -24,6 +24,8 @@ public class ModerationReportDto
     // Người gửi report
     public Guid ReporterId { get; init; }
     public string ReporterName { get; init; } = null!;
+    public int ReporterFalseReportCount { get; init; }
+    public bool IsFalseReport { get; init; }
 
     // Người bị báo cáo
     public Guid? ReportedUserId { get; init; }
@@ -80,7 +82,7 @@ public class ResolveReportDtoValidator : AbstractValidator<ResolveReportDto>
 {
     private static readonly string[] Allowed =
     {
-        "reject", "hide_item", "ban_user", "revoke_seller", "void_review", "complete_refund", "none"
+        "reject", "reject_false", "hide_item", "ban_user", "revoke_seller", "void_review", "complete_refund", "none"
     };
 
     public ResolveReportDtoValidator()

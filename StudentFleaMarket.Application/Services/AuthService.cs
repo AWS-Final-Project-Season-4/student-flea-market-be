@@ -601,7 +601,9 @@ public class AuthService : IAuthService
         CanSell = SellerPermission.CanSell(user),
         // ----- Ban (Admin khoá tài khoản) -----
         BanReason = user.BanReason,
-        IsBanned = user.Status == (int)UserStatus.Banned
+        IsBanned = user.Status == (int)UserStatus.Banned,
+        FalseReportCount = user.FalseReportCount,
+        LastFalseReportWarnedAt = user.LastFalseReportWarnedAt
     };
 
     /// <summary>

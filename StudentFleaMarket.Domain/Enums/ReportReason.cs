@@ -30,5 +30,11 @@ public enum ReportReason
     FakeListing = 6,
 
     /// <summary>Vi phạm khác — mô tả chi tiết trong Description.</summary>
-    Other = 7
+    Other = 7,
+
+    /// <summary>Sản phẩm dùng ảnh mạng / ảnh không phải sản phẩm thật.</summary>
+    FakeImages = 8,
+
+    /// <summary>Sản phẩm không đạt chuẩn nhưng Moderator duyệt ẩu / hàng cấm.</summary>
+    ImproperApproval = 9
 }

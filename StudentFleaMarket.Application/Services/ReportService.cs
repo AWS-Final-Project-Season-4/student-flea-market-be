@@ -75,8 +75,15 @@ public class ReportService : IReportService
         // khi NGƯỜI BÁN báo cáo người mua, hệ thống sẽ tự báo cáo chính mình.
         var reportedUserId = ResolveReportedUserId(reporterId, transaction, conversation);
 
-        if (reportedUserId is null && item is not null && item.SellerId != reporterId)
+        if (reportedUserId is null && item is not null)
+        {
+            if (item.SellerId == reporterId)
+                throw new ValidationException(
+                    "Bạn không thể tự báo cáo sản phẩm của chính mình.",
+                    "CANNOT_REPORT_SELF");
+
             reportedUserId = item.SellerId;
+        }
 
         // Chặn spam: 1 người chỉ report 1 lần cho mỗi đối tượng.
         await EnsureNotDuplicateAsync(reporterId, item, transaction, conversation, reportedMessage, ct);
@@ -100,7 +107,7 @@ public class ReportService : IReportService
         await _reportRepo.AddAsync(report, ct);
         await _reportRepo.SaveChangesAsync(ct);
 
-        return MapDto(report, item?.Title, reportedUserId is null ? null : await GetUserNameAsync(reportedUserId.Value, ct));
+        return MapDto(report, item?.Title, item?.ItemCode, reportedUserId is null ? null : await GetUserNameAsync(reportedUserId.Value, ct));
     }
 
     // =====================================================================
@@ -120,6 +127,7 @@ public class ReportService : IReportService
             items.Add(MapDto(
                 r,
                 r.Item?.Title,
+                r.Item?.ItemCode,
                 r.ReportedUser?.FullName));
         }
 
@@ -145,7 +153,7 @@ public class ReportService : IReportService
         if (report.ReporterId != reporterId)
             throw new ForbiddenException("Bạn không có quyền xem báo cáo của người khác.", "NOT_REPORT_OWNER");
 
-        return MapDto(report, report.Item?.Title, report.ReportedUser?.FullName);
+        return MapDto(report, report.Item?.Title, report.Item?.ItemCode, report.ReportedUser?.FullName);
     }
 
     // =====================================================================
@@ -315,7 +323,7 @@ public class ReportService : IReportService
         return user?.FullName;
     }
 
-    private static MyReportDto MapDto(Report report, string? itemTitle, string? reportedUserName) => new()
+    private static MyReportDto MapDto(Report report, string? itemTitle, string? itemCode, string? reportedUserName) => new()
     {
         Id = report.Id,
         Reason = report.Reason,
@@ -324,6 +332,9 @@ public class ReportService : IReportService
         StatusName = ReportLabels.StatusName(report.Status),
         Description = report.Description,
         AdminNote = report.AdminNote,
+        IsFalseReport = report.IsFalseReport,
+        ItemId = report.ItemId,
+        ItemCode = itemCode,
         ItemTitle = itemTitle,
         ReportedUserName = reportedUserName,
         MessageId = report.MessageId,
