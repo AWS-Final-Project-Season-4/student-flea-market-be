@@ -68,7 +68,7 @@ public class CreateItemRequestDtoValidator : AbstractValidator<CreateItemRequest
 
         RuleFor(x => x.Price)
             .GreaterThanOrEqualTo(0).WithMessage("The selling price cannot be negative.")
-            .LessThanOrEqualTo(100_000_000).WithMessage("The selling price is invalid.");
+            .LessThan(10_000_000m).WithMessage("The selling price must be under 10,000,000 VND.");
 
         RuleFor(x => x.Condition)
             .Must(c => Enum.IsDefined(typeof(ItemCondition), c))
@@ -141,7 +141,7 @@ public class UpdateItemRequestDtoValidator : AbstractValidator<UpdateItemRequest
 
         RuleFor(x => x.Price)
             .GreaterThanOrEqualTo(0).WithMessage("The selling price cannot be negative.")
-            .LessThanOrEqualTo(100_000_000).WithMessage("The selling price is invalid.")
+            .LessThan(10_000_000m).WithMessage("The selling price must be under 10,000,000 VND.")
             .When(x => x.Price.HasValue);
 
         RuleFor(x => x.Condition)
