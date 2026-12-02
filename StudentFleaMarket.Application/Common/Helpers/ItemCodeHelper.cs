@@ -15,7 +15,8 @@ namespace StudentFleaMarket.Application.Common.Helpers;
 ///    - DL: Dorm & Living (Đồ KTX & Đời sống)
 ///    - FA: Fashion (Thời trang & Phụ kiện)
 ///    - ST: Stationery & Study (Dụng cụ học tập)
-///    - BH: Beauty & Health (Sức khỏe & Sắc đẹp)
+///    - SP: Sports & Supplements (Thể thao & Thực phẩm bổ sung)
+///    - BH: Beauty & Health (Sắc đẹp & Sức khỏe)
 ///    - FD: Food & Drinks (Đồ ăn & Thức uống)
 ///    - VA: Vehicle Accessories (Phụ kiện xe)
 ///    - IT: Generic Item (Mặc định / Danh mục khác)
@@ -67,7 +68,9 @@ public static class ItemCodeHelper
             return "FA";
         if (normalized.Contains("dung-cu") || normalized.Contains("hoc-tap") || normalized.Contains("tai-lieu") || normalized.Contains("station") || normalized.Contains("học tập") || normalized.Contains("dụng cụ") || normalized.Contains("study"))
             return "ST";
-        if (normalized.Contains("suc-khoe") || normalized.Contains("the-thao") || normalized.Contains("beauty") || normalized.Contains("sức khỏe") || normalized.Contains("thể thao") || normalized.Contains("sắc đẹp") || normalized.Contains("health"))
+        if (normalized.Contains("the-thao") || normalized.Contains("thuc-pham-bo-sung") || normalized.Contains("sport") || normalized.Contains("supplement") || normalized.Contains("thể thao") || normalized.Contains("thực phẩm bổ sung"))
+            return "SP";
+        if (normalized.Contains("sac-dep") || normalized.Contains("suc-khoe") || normalized.Contains("beauty") || normalized.Contains("sức khỏe") || normalized.Contains("sắc đẹp") || normalized.Contains("health"))
             return "BH";
         if (normalized.Contains("do-an") || normalized.Contains("food") || normalized.Contains("ăn") || normalized.Contains("uống") || normalized.Contains("drink"))
             return "FD";

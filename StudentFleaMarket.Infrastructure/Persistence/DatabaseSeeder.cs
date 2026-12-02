@@ -122,7 +122,10 @@ public static class DatabaseSeeder
     private static async Task SeedCategoriesAsync(AppDbContext db)
     {
         await MigrateCategoryAsync(db, "giao-duc-tai-lieu", "dung-cu-tai-lieu-hoc-tap", "Dụng cụ & Tài liệu học tập", 2);
-        await MigrateCategoryAsync(db, "xe-co-phu-kien", "phu-kien-xe", "Phụ kiện xe", 7);
+        await MigrateCategoryAsync(db, "the-thao-suc-khoe", "the-thao-thuc-pham-bo-sung", "Thể thao & Thực phẩm bổ sung", 6);
+        await MigrateCategoryAsync(db, "xe-co-phu-kien", "phu-kien-xe", "Phụ kiện xe", 8);
+        await MigrateCategoryAsync(db, "nhac-cu", "nhac-cu", "Nhạc cụ", 9);
+        await MigrateCategoryAsync(db, "khac", "khac", "Khác", 10);
 
         var categories = new (string Name, string Slug, int Order)[]
         {
@@ -131,10 +134,11 @@ public static class DatabaseSeeder
             ("Thời trang", "thoi-trang", 3),
             ("Đồ gia dụng", "do-gia-dung", 4),
             ("Điện tử", "dien-tu", 5),
-            ("Thể thao & Sức khỏe", "the-thao-suc-khoe", 6),
-            ("Phụ kiện xe", "phu-kien-xe", 7),
-            ("Nhạc cụ", "nhac-cu", 8),
-            ("Khác", "khac", 9)
+            ("Thể thao & Thực phẩm bổ sung", "the-thao-thuc-pham-bo-sung", 6),
+            ("Sắc đẹp & Sức khỏe", "sac-dep-suc-khoe", 7),
+            ("Phụ kiện xe", "phu-kien-xe", 8),
+            ("Nhạc cụ", "nhac-cu", 9),
+            ("Khác", "khac", 10)
         };
 
         var existingSlugs = await db.Category.Select(c => c.Slug).ToListAsync();
@@ -191,9 +195,10 @@ public static class DatabaseSeeder
             return;
         }
 
-        if (targetCat is not null && targetCat.Name != targetName)
+        if (targetCat is not null && (targetCat.Name != targetName || targetCat.Order != targetOrder))
         {
             targetCat.Name = targetName;
+            targetCat.Order = targetOrder;
             await db.SaveChangesAsync();
         }
     }
