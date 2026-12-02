@@ -21,10 +21,14 @@ public class ItemRepository : EfRepository<Item>, IItemRepository
         // ----- Lọc theo trạng thái (mặc định chỉ hiện tin đang bán) -----
         if (includeAllStatuses)
         {
-            // Chủ tin cần thấy cả tin đã gỡ / đã bán của mình.
-            // Phải bỏ global query filter (soft delete) — nếu không tin đã gỡ
-            // sẽ bị ẩn khỏi kết quả.
-            q = q.IgnoreQueryFilters();
+            // Chủ tin thấy tin đang bán, đang giữ chỗ, chờ duyệt hoặc bị từ chối.
+            // Tin đã gỡ (Removed / IsDeleted) bị ẩn hẳn và tin đã bán (Sold) nằm ở Lịch sử giao dịch.
+            if (query.Statuses is { Count: > 0 })
+                q = q.Where(i => query.Statuses.Contains(i.Status));
+            else
+                q = q.Where(i =>
+                    i.Status != (int)Domain.Enums.ItemStatus.Removed &&
+                    i.Status != (int)Domain.Enums.ItemStatus.Sold);
         }
         else if (query.Statuses is { Count: > 0 })
             q = q.Where(i => query.Statuses.Contains(i.Status));
