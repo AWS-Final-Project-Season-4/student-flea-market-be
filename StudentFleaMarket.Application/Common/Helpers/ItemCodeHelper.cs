@@ -68,9 +68,11 @@ public static class ItemCodeHelper
             return "FA";
         if (normalized.Contains("dung-cu") || normalized.Contains("hoc-tap") || normalized.Contains("tai-lieu") || normalized.Contains("station") || normalized.Contains("học tập") || normalized.Contains("dụng cụ") || normalized.Contains("study"))
             return "ST";
+        if (normalized.Contains("sac-dep") || normalized == "the-thao-suc-khoe" || normalized.Contains("beauty") || normalized.Contains("sắc đẹp"))
+            return "BH";
         if (normalized.Contains("the-thao") || normalized.Contains("thuc-pham-bo-sung") || normalized.Contains("sport") || normalized.Contains("supplement") || normalized.Contains("thể thao") || normalized.Contains("thực phẩm bổ sung"))
             return "SP";
-        if (normalized.Contains("sac-dep") || normalized.Contains("suc-khoe") || normalized.Contains("beauty") || normalized.Contains("sức khỏe") || normalized.Contains("sắc đẹp") || normalized.Contains("health"))
+        if (normalized.Contains("suc-khoe") || normalized.Contains("sức khỏe") || normalized.Contains("health"))
             return "BH";
         if (normalized.Contains("do-an") || normalized.Contains("food") || normalized.Contains("ăn") || normalized.Contains("uống") || normalized.Contains("drink"))
             return "FD";

@@ -122,7 +122,9 @@ public static class DatabaseSeeder
     private static async Task SeedCategoriesAsync(AppDbContext db)
     {
         await MigrateCategoryAsync(db, "giao-duc-tai-lieu", "dung-cu-tai-lieu-hoc-tap", "Dụng cụ & Tài liệu học tập", 2);
-        await MigrateCategoryAsync(db, "the-thao-suc-khoe", "the-thao-thuc-pham-bo-sung", "Thể thao & Thực phẩm bổ sung", 6);
+        await MigrateCategoryAsync(db, "the-thao-suc-khoe", "sac-dep-suc-khoe", "Sắc đẹp & Sức khỏe", 6);
+        await MigrateCategoryAsync(db, "sac-dep-suc-khoe", "sac-dep-suc-khoe", "Sắc đẹp & Sức khỏe", 6);
+        await MigrateCategoryAsync(db, "the-thao-thuc-pham-bo-sung", "the-thao-thuc-pham-bo-sung", "Thể thao & Thực phẩm bổ sung", 7);
         await MigrateCategoryAsync(db, "xe-co-phu-kien", "phu-kien-xe", "Phụ kiện xe", 8);
         await MigrateCategoryAsync(db, "nhac-cu", "nhac-cu", "Nhạc cụ", 9);
         await MigrateCategoryAsync(db, "khac", "khac", "Khác", 10);
@@ -134,8 +136,8 @@ public static class DatabaseSeeder
             ("Thời trang", "thoi-trang", 3),
             ("Đồ gia dụng", "do-gia-dung", 4),
             ("Điện tử", "dien-tu", 5),
-            ("Thể thao & Thực phẩm bổ sung", "the-thao-thuc-pham-bo-sung", 6),
-            ("Sắc đẹp & Sức khỏe", "sac-dep-suc-khoe", 7),
+            ("Sắc đẹp & Sức khỏe", "sac-dep-suc-khoe", 6),
+            ("Thể thao & Thực phẩm bổ sung", "the-thao-thuc-pham-bo-sung", 7),
             ("Phụ kiện xe", "phu-kien-xe", 8),
             ("Nhạc cụ", "nhac-cu", 9),
             ("Khác", "khac", 10)
@@ -154,11 +156,48 @@ public static class DatabaseSeeder
             })
             .ToList();
 
-        if (missing.Count == 0)
+        if (missing.Count > 0)
+        {
+            db.Category.AddRange(missing);
+            await db.SaveChangesAsync();
+        }
+
+        await MoveSportsSupplementItemsAsync(db);
+    }
+
+    private static async Task MoveSportsSupplementItemsAsync(AppDbContext db)
+    {
+        var beautyCat = await db.Category.FirstOrDefaultAsync(c => c.Slug == "sac-dep-suc-khoe");
+        var sportsCat = await db.Category.FirstOrDefaultAsync(c => c.Slug == "the-thao-thuc-pham-bo-sung");
+        if (beautyCat is null || sportsCat is null)
             return;
 
-        db.Category.AddRange(missing);
-        await db.SaveChangesAsync();
+        string[] sportsKeywords =
+        [
+            "whey", "creatine", "bcaa", "eaa", "pre-workout", "preworkout", "mass", "protein",
+            "supplement", "thuc pham bo sung", "shaker", "binh lac", "vot", "cau long",
+            "pickleball", "tennis", "bong da", "bong ro", "bong chuyen", "gym", "yoga", "ta tay"
+        ];
+
+        var candidates = await db.Items.IgnoreQueryFilters()
+            .Where(i => i.CategoryId == beautyCat.Id)
+            .ToListAsync();
+
+        var changed = false;
+        foreach (var item in candidates)
+        {
+            var titleNorm = (item.TitleNormalized ?? string.Empty).ToLowerInvariant();
+            var isSports = item.ItemCode.StartsWith("SP", StringComparison.OrdinalIgnoreCase) ||
+                           sportsKeywords.Any(kw => titleNorm.Contains(kw, StringComparison.Ordinal));
+            if (isSports)
+            {
+                item.CategoryId = sportsCat.Id;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            await db.SaveChangesAsync();
     }
 
     private static async Task MigrateCategoryAsync(
@@ -168,31 +207,38 @@ public static class DatabaseSeeder
         string targetName,
         int targetOrder)
     {
-        var legacyCat = await db.Category.FirstOrDefaultAsync(c => c.Slug == legacySlug);
         var targetCat = await db.Category.FirstOrDefaultAsync(c => c.Slug == targetSlug);
 
-        if (legacyCat is not null)
+        if (!string.Equals(legacySlug, targetSlug, StringComparison.OrdinalIgnoreCase))
         {
-            if (targetCat is null)
+            var legacyCat = await db.Category.FirstOrDefaultAsync(c => c.Slug == legacySlug);
+            if (legacyCat is not null)
             {
-                legacyCat.Name = targetName;
-                legacyCat.Slug = targetSlug;
-                legacyCat.Order = targetOrder;
-            }
-            else
-            {
+                if (targetCat is null)
+                {
+                    legacyCat.Name = targetName;
+                    legacyCat.Slug = targetSlug;
+                    legacyCat.Order = targetOrder;
+                    await db.SaveChangesAsync();
+                    return;
+                }
+
                 var legacyItems = await db.Items.IgnoreQueryFilters()
                     .Where(i => i.CategoryId == legacyCat.Id)
                     .ToListAsync();
-                foreach (var item in legacyItems)
+                if (legacyItems.Count > 0)
                 {
-                    item.CategoryId = targetCat.Id;
+                    foreach (var item in legacyItems)
+                    {
+                        item.CategoryId = targetCat.Id;
+                        item.Category = targetCat;
+                    }
+                    await db.SaveChangesAsync();
                 }
-                db.Category.Remove(legacyCat);
-            }
 
-            await db.SaveChangesAsync();
-            return;
+                db.Category.Remove(legacyCat);
+                await db.SaveChangesAsync();
+            }
         }
 
         if (targetCat is not null && (targetCat.Name != targetName || targetCat.Order != targetOrder))
