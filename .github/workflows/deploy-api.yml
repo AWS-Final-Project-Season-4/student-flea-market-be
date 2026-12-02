@@ -1,6 +1,7 @@
 # Test, migrate and deploy the backend on every push to main:
 #   1. dotnet test
-#   2. EF migrations applied to Supabase (connection string read from SSM, masked in the log)
+#   2. EF migrations applied to Supabase (connection string read from SSM, masked in the log), then
+#      DatabaseSeeder + derived-column backfill (Program.cs --seed-only); the Lambda itself never seeds
 #   3. API Lambda (AWS stack student-market-dev) via sam deploy
 #   4. Smoke test through CloudFront: /health plus endpoints that query the database
 #   5. Realtime SignalR hub (ECS Fargate, stack student-market-dev-realtime), only when that stack exists:
@@ -88,6 +89,23 @@ jobs:
           ef="dotnet ef --project $BE_DIR/StudentFleaMarket.Infrastructure --startup-project $BE_DIR/StudentFleaMarket.API"
           $ef migrations list --connection "$cs" | grep -E '^[0-9]{14}_' || true
           $ef database update --connection "$cs" --no-build
+
+      # The Lambda runs with SkipDatabaseSeed=true, so DatabaseSeeder (admin/moderator, categories) and the
+      # derived-column backfill never run there. Run them here instead, with the code being deployed:
+      # Program.cs --seed-only seeds, backfills and exits without starting the server. Idempotent.
+      # Jwt:SecretKey and MediaStorage are only validated at startup (no token is issued, S3 is not touched),
+      # so throwaway values are used. Admin/moderator already exist; without Seed passwords they are skipped.
+      - name: Seed database (DatabaseSeeder)
+        run: |
+          cs=$(aws ssm get-parameter --name "$SSM_CONNECTION_STRING" --with-decryption \
+            --query Parameter.Value --output text)
+          echo "::add-mask::$cs"
+          dotnet build "$BE_DIR/StudentFleaMarket.API/StudentFleaMarket.API.csproj" -c Release -o seed-bin -v q
+          ConnectionStrings__DefaultConnection="$cs" \
+          Jwt__SecretKey="$(openssl rand -hex 32)" \
+          MediaStorage__BucketName=unused MediaStorage__Region="$AWS_REGION" \
+          ASPNETCORE_ENVIRONMENT=Production \
+            dotnet seed-bin/StudentFleaMarket.API.dll --seed-only
 
       - name: sam build
         run: sam build --template-file infra/aws/iac/api.yaml --build-dir .aws-sam/build-api

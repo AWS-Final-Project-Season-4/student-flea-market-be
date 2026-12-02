@@ -344,7 +344,14 @@ app.MapHub<ChatHub>("/hubs/chat");
 
 // -------------------------------------------------- Seed dữ liệu khởi tạo
 // (tài khoản Admin mặc định + danh mục). Idempotent — chạy lại không ghi đè.
-if (!builder.Configuration.GetValue<bool>("SkipDatabaseSeed"))
+//
+// Trên AWS, Lambda đặt SkipDatabaseSeed=true (không seed lúc cold start), nên CI
+// (.github/workflows/deploy-api.yml) chạy `dotnet StudentFleaMarket.API.dll --seed-only`
+// sau bước migration: seed + backfill rồi thoát, không mở server. Nhờ vậy thay đổi
+// trong DatabaseSeeder (vd: đổi/thêm danh mục) tự lên production khi push lên main.
+var seedOnly = args.Contains("--seed-only");
+
+if (seedOnly || !builder.Configuration.GetValue<bool>("SkipDatabaseSeed"))
 {
     // ------------------------------------------- Áp dụng migration tự động
     // Bắt buộc phải chạy TRƯỚC mọi thao tác trên DB. Nếu không, các entity
@@ -403,6 +410,12 @@ if (!builder.Configuration.GetValue<bool>("SkipDatabaseSeed"))
     {
         app.Logger.LogWarning(ex, "Skip backfill for derived columns.");
     }
+}
+
+if (seedOnly)
+{
+    app.Logger.LogInformation("--seed-only: đã seed xong, thoát mà không khởi động server.");
+    return;
 }
 
 app.Run();
